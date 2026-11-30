@@ -95,8 +95,9 @@ test('the companion rejects a malformed document at construction', () => {
 /**
  * An engine whose companion row is already mounted.
  *
- * `ctx.inject` delivers on a later tick, so the engine keeps its composition
- * baseline until then — exactly as it does while the companion row is mounting.
+ * The service is read with `ctx.get` on demand (an `inject` whose dependency
+ * never arrives keeps the fiber pending and the host stops calling the engine),
+ * so the constructor already sees it here.
  */
 async function engineWith(document) {
 	const ctx = new Context();
@@ -109,12 +110,26 @@ async function engineWith(document) {
 		runtimeRef: document.runtimeRef,
 	});
 	const engine = new CompactionControlEngine(ctx, {});
-	for (let attempt = 0; attempt < 50 && engine._livePolicy === undefined; attempt++) {
-		await new Promise((resolve) => setTimeout(resolve, 0));
-	}
-	assert.ok(engine._livePolicy !== undefined, 'the engine must pick up the live policy');
+	assert.ok(engine.livePolicy() !== undefined, 'the engine must see the live policy');
 	return engine;
 }
+
+test('an engine without a companion row stays usable and keeps its composition', () => {
+	// The e2e "unstated threshold" scenario: no companion row anywhere. The engine
+	// must still be called by the host and report the unstated threshold — an
+	// `inject` that never resolves used to leave it pending and silent.
+	const home = mkdtempSync(join(tmpdir(), 'cc-live-home-'));
+	const ctx = new Context();
+	ctx.provide('profileContext', { name: 'test', home, patchPath: join(home, 'cordis.patch.yml') });
+	const engine = new CompactionControlEngine(ctx, {});
+	try {
+		assert.equal(engine.livePolicy(), undefined);
+		assert.equal(engine._fileOrigin, 'composition');
+		assert.equal(engine.policyFor({ provider: 'fallback', model: 'auto' }, 1_000_000).thresholdRatio, 0.8);
+	} finally {
+		dispose(engine);
+	}
+});
 
 function dispose(engine) {
 	engine?._patchFileWatcher?.();

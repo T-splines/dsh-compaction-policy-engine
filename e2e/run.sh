@@ -210,21 +210,28 @@ run_fired() {
 	fi
 }
 
-# ── 场景 2：策略没到引擎时必须喊出来，不能静默用 baseline ─────────────────────
+# ── 场景 2：操作者什么都没配 -> 引擎按 bundle 默认跑，并且说明它用的是哪一层 ──
+#
+# 2026-11-30 之前这条断言的是 stderr 出现 `NO THRESHOLD`：那时引擎的 composition 是 `{}`，
+# companion 行的 config 只能靠轮询文件搬过来，场景 2 删掉 profile 里的行就等于"策略没到"。
+# 现在配置经 companion 的活服务直达引擎，而 bundle 自己的 patch 永远会插入 companion
+# （出厂 default 0.8/0.16），所以"什么都没配"的引擎看到的是**已声明**的出厂层——卡片显示
+# 的也是 0.8/0.16，不存在"操作者以为生效了、实际没有"的不一致，NO THRESHOLD 不该报。
+# 这条场景改为断言引擎**说明来源与数值**（source= + threshold=），静默才是罪；
+# "策略完全没到引擎"（服务不可见、文件也没有）的 NO THRESHOLD 路径由单元测试覆盖
+# （test/unstated-threshold.test.js）。
 run_unstated() {
-	local name="目标没有策略行 -> 必须报 NO THRESHOLD，不允许静默用 baseline"
+	local name="没有策略行 -> 引擎按 bundle 默认跑并说明来源与数值，不静默"
 	local problems=()
 
-	# 删掉 settings 那一行，只留引擎、不给它任何 default —— 于是这个 target 没有
-	# 任何一层声明门槛。线上事故正是这种状态：面板显示 42%，实际按 80% 触发。
+	# 删掉 profile 里 compaction-control 的 config 块和 settings 那一整块 insert：
+	# 操作者什么都没配，只剩 bundle 自带的出厂行。
 	local prof="$DSH_HOME/profiles/headless"
 	python3 - "$prof/cordis.patch.yml" <<'PY'
 import re, sys
 path = sys.argv[1]
 text = open(path).read()
-# 去掉 compaction-control 的 config 块（这一行本身不带 disabled，见 prepare() 的注释）
 text = re.sub(r"(- id: compaction-control\n)  config:\n(?:    .*\n)+", r"\1", text)
-# 去掉 settings 那一整块 insert
 text = re.sub(r"- insert:\n    - id: compaction-control-settings\n(?:      .*\n)+", "", text)
 open(path, "w").write(text)
 PY
@@ -234,8 +241,11 @@ PY
 	local out; out="$(turn "$sid" "hello")"
 	stop_server
 
-	grep -q 'NO THRESHOLD' <<<"$out" || problems+=("策略缺失时没有任何告警，操作者会以为配置生效了")
-	grep -q 'source=' <<<"$out" || problems+=("告警没带 source，无法判断配置从哪来")
+	# 引擎必须说明它采用的门槛和这一层的来源；只打一个裸数字等于没说。
+	grep -qE '\[compaction\] engine up: .*threshold=0\.8 .*source=(companion|cordis\.patch\.yml)' <<<"$out" \
+		|| problems+=("engine up 没有说明 threshold=0.8 与 source=（操作者无法分辨默认值与配置值）: $(grep -o 'engine up.*' <<<"$out" | head -1)")
+	grep -qE '\[compact-debug\].*thresholdRatio=0\.8' <<<"$out" \
+		|| problems+=("门限诊断里没有 thresholdRatio=0.8（看不到引擎实际采用的值）")
 
 	if [ "${#problems[@]}" -eq 0 ]; then ok "$name"; else
 		bad "$name"; local p; for p in "${problems[@]}"; do printf '      %s\n' "$p"; done
