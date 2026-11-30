@@ -4,6 +4,41 @@
 
 ---
 
+## [2026-11-30] 配置从未送达引擎：对着一个不存在的 API 写了半年的死代码，测试脚手架还替它伪造了实现
+
+**问题**：Win11 桌面版上自动压缩一直按 0.8 基线跑，设置卡片却显示 42%，持续六天
+（session 91ac1b04，2026-11-24 → 11-30）。0.5.15 修的是文件路径（没有 HOME），但用户升级到
+0.5.14 时路径仍然错，而且路径对了也只是三条通道里的一条。
+
+**根因**：引擎拿配置有三条通道——① `settingsCtx.settings.installSection(...)`（0.5.0 起）；
+② 读 `settings.yaml`；③ 每秒轮询 `cordis.patch.yml`。在 dsh 0.2.2-rc.5 上：
+① `installSection` **整棵宿主树里 0 处匹配**——API 从来不存在（或早已移除），`ctx.inject(['settings'])`
+回调一跑就抛 TypeError，被 cordis 的 fiber 隔离吞掉；② rc.5 的 profile 根本没有 `settings.yaml`
+（importer 把它迁进了 patch 文件）；③ 路径靠 `DSH_HOME/HOME` 推导，Windows 桌面版两者皆无。
+于是唯一活着的通道在 Windows 上必然失败，而且失败是静默的（stderr 不落盘）。
+
+**为什么没早发现**：`test/settings.test.js` 的脚手架自己伪造了一个带 `installSection` 的
+`settings` 服务，十几个测试全绿——测的是一个宿主里不存在的契约（技能 `dsh-plugin-settings-page`
+§10 写过同一个坑）。诊断行（`engine up` / `NO THRESHOLD`）全走 stderr，桌面版不保存。
+
+**解决**：配置不再经文件。companion 行（`compaction-control-settings`）把自己的 config 用
+`ctx.provide('compactionControlPolicy', …)` 暴露成服务；宿主把该行 config 解析成 volatile
+单元格、面板保存时就地更新（cordis-plugin-loader `_commitVolatile` → `updateVolatile`），所以
+引擎 `inject` 到的那个对象天然是实时的。`policyFor` 每次按值比对一次签名（几个小对象的
+JSON.stringify）即可发现保存，不依赖任何事件（`loader/volatile-update` 只发给 companion 自己的
+fiber，宿主平面收不到）。文件轮询降为 companion 行缺席时的兜底；有 `profileContext.patchPath`
+时只信它。引擎把实际生效的策略写回 `runtime` 单元格，卡片和徽标显示并对比——"保存了但没送达"
+从此是界面上一行红字，而不是一个悄悄长到 74% 的会话。
+
+**教训**：
+- **调用宿主/第三方 API 前先在真实产物里 grep 它的存在**（`grep -rn "<method>" <宿主安装目录>`），
+  尤其是注入式服务：不存在的方法在 `ctx.inject` 回调里抛错会被 fiber 隔离吞掉，表现成"没生效"而不是"报错"。
+- **测试脚手架伪造的接口 = 用测试测测试**。脚手架必须复刻真实契约；对每个被伪造的方法，
+  至少有一条测试断言"真实宿主产物里存在这个名字"。
+- **配置传递不要自己推导路径**：宿主已经给出 `profileContext.patchPath`（config editor 读的就是它），
+  自己从 env 推导路径是 11-28 和 11-30 两次事故的共同点。
+- **诊断要写到能被人看见的地方**：桌面版不落盘 stderr；界面上显示"引擎实际生效值 + 来源"比任何日志都有效。
+
 ## [2026-11-28] OIDC 发布一直被跳过：探测脚本只认 200，而 npm 换 token 回 201
 
 **问题**：tag 一推，`publish.yml` 的 OIDC 探测步骤失败，npm publish 和 Release 全部 skipped；

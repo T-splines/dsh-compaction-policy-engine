@@ -49,9 +49,11 @@ models[]  →  providers{}  →  default
   `thresholdTokens` / `retainTokens` 是绝对预算。换算写回父类时使用
   `(tokens + 0.5) / window`，保证精确回到声明的数；路由没有声明窗口时**拒绝猜**，
   在真正需要策略的那一步报错并点名路由。
-- **热加载（配置，不含代码）。** 引擎每秒轮询 `settings.yaml` 与 `compaction-control-settings`
-  行；**策略修改**在下一次压缩生效，不需要重启。但这只覆盖配置：**升级插件版本必须重启
-  DSH**，已加载的模块不会被替换（见[热加载范围](#热加载范围)）。
+- **热加载（配置，不含代码）。** 引擎读的是 companion 行（`compaction-control-settings`）
+  的活配置：宿主把该行的 `config:` 解析成 volatile 单元格，面板保存时单元格就地更新，
+  **策略修改**在下一次压缩生效，不需要重启、不经文件、不猜路径。`settings.yaml` 与 patch
+  文件的轮询只在 companion 行缺席时兜底。但这只覆盖配置：**升级插件版本必须重启 DSH**，
+  已加载的模块不会被替换（见[热加载范围](#热加载范围)）。
 - **部分文档合并。** `settings.yaml` 的 `compaction-control:` 段与挂载行 `config:` **逐字段**
   合并（映射递归、数组整体替换），面板保存不会悄悄抹掉 profile 里的 `models[]` 层。
 - **设置面板。** 编辑全局层或某个供应商层，切换单位时不留下两个键，空隙过小时给出红字提示；
@@ -182,9 +184,15 @@ dsh plugin --profile web add "$PWD/examples/standard-with-policy"
 
 ### 热加载范围
 
-设置面板写 `$DSH_HOME/settings.yaml`。引擎每秒轮询该文件**以及** `compaction-control-settings`
-行，所以面板修改和这一行的修改会在下一次压缩生效，不需要重启。**引擎挂载行**
+设置面板写 `compaction-control-settings` 行的 `config:`（profile 的 `cordis.patch.yml`）。
+引擎注入 companion 行提供的 `compactionControlPolicy` 服务，读的就是宿主解析后的这份配置
+（volatile 单元格，面板保存即就地更新），所以面板修改在下一次压缩生效，不需要重启。
+companion 行缺席时，引擎每秒轮询 `settings.yaml` 与 patch 文件作为兜底。**引擎挂载行**
 （`compaction-control`）的 `config:` 在插件加载时读取，改它需要重启。
+
+设置页卡片与会话头徽标都显示**引擎实际上报的策略**（来源与数值）；上报的数值与保存的
+文档不一致、或引擎没有上报时，两处都会明说——2026-11-30 之前，"保存了但没送达"在界面上
+和"已生效"长得一模一样。
 
 **这两个文件在哪**：引擎按宿主自己的顺序解析 DSH home —— 先取运行中宿主报告的
 `profileContext.home`（挂载任何插件行之前就已提供），再取非空的 `$DSH_HOME`（支持 `~`），
@@ -230,8 +238,8 @@ floor(min(W × threshold, W − O − headroomTokens))
 
 ## 配置
 
-策略可以写在挂载行的 `config:`，也可以写在 `$DSH_HOME/settings.yaml` 的
-`compaction-control:` 段（面板编辑后者）。
+策略写在 `compaction-control-settings` 行的 `config:`（面板编辑的就是它）；旧 profile 的
+`$DSH_HOME/settings.yaml` `compaction-control:` 段仍会被读取，格式如下。
 
 ```yaml
 compaction-control:

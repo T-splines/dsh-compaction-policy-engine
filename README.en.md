@@ -55,9 +55,12 @@ A model can override `threshold` while still inheriting `retain`, `maxTokens`,
   window; `thresholdTokens` / `retainTokens` are absolute budgets. The plugin converts
   exactly back into the parent engine's ratio (`(tokens + 0.5) / window`) and **refuses to
   guess** when a route declares no window, naming the route in the error.
-- **Live reload (configuration, not code).** The engine polls `settings.yaml` and the
-  `compaction-control-settings` row every second; a **policy edit** applies to the next
-  compaction without restarting DSH. This covers configuration only: **upgrading the plugin
+- **Live reload (configuration, not code).** The engine reads the companion row's
+  (`compaction-control-settings`) live config: the host resolves that row's `config:` into
+  volatile cells, a panel save updates the cells in place, and a **policy edit** applies to
+  the next compaction without a restart — no file, no path to derive. Polling
+  `settings.yaml` and the patch file is only the fallback for a profile without the
+  companion row. This covers configuration only: **upgrading the plugin
   itself always requires a restart**, because loaded modules are never replaced
   (see [Live reload scope](#live-reload-scope)).
   The panel writes the same document. The engine mount row's own `config:` is read at load
@@ -186,9 +189,14 @@ Disable the old engine and enable the new one in the **same composition**, revie
 
 ### Live reload scope
 
-The settings panel writes `$DSH_HOME/settings.yaml`. The engine polls that file **and** the
-`compaction-control-settings` row every second, so panel edits and edits to that row apply to
-the next compaction without a restart. The **engine mount row** (`compaction-control`) is
+The settings panel writes the `compaction-control-settings` row's `config:` (the profile's
+`cordis.patch.yml`). The engine injects the `compactionControlPolicy` service the companion
+row provides and reads the very config the host resolved (volatile cells, updated in place on
+a panel save), so panel edits apply to the next compaction without a restart. Without the
+companion row, the engine polls `settings.yaml` and the patch file every second as a
+fallback. The settings card and the session badge both show the **policy the engine reports
+applying** (value and source) and say so when it disagrees with the saved document or never
+arrives. The **engine mount row** (`compaction-control`) is
 read at plugin load; editing its `config:` requires a restart.
 
 **Where those files are looked up**: the engine resolves the DSH home in the host's own
@@ -223,8 +231,9 @@ compaction fires.
 
 ## Configuration
 
-The policy can live in the mount row's `config:` or in `$DSH_HOME/settings.yaml` under the
-`compaction-control:` section (the panel edits the latter).
+The policy lives in the `compaction-control-settings` row's `config:` (what the panel
+edits); an older profile's `$DSH_HOME/settings.yaml` `compaction-control:` section is still
+read, in this format.
 
 ```yaml
 compaction-control:
