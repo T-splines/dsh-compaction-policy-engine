@@ -384,7 +384,7 @@ async function bootClient(options = {}) {
 		locale,
 		slots: slotService,
 		configForms,
-		remote: { session: { modelCatalog: async () => ({ ok: true, value: { groups: [] } }) } },
+		remote: { session: { modelCatalog: options.modelCatalog ?? (async () => ({ ok: true, value: { groups: [] } })) } },
 		sessions: {
 			binding: (sessionId) =>
 				sessionId === options.sessionId ? { session: { projections, eventSource } } : undefined,
@@ -1289,4 +1289,45 @@ test('the badge says the policy is unreadable instead of inventing the engine de
 		false,
 		`no fabricated trigger may reach the badge (saw: ${texts.join(' | ')})`,
 	);
+});
+
+test('the model list notice is honest: loading while pending, gone once read, a failure named', async () => {
+	// 2026-11-30: the condition was inverted — the loading line rendered once the
+	// catalog had *resolved* and never while it was pending, so the card carried
+	// "Reading the model list…" for as long as it stayed open (Models page, web).
+	const ready = await bootCard();
+	let tree = ready.renderComponent(ready.entry.component, ready.props);
+	assert.match(text(tree), /modelLoading/, 'pending: say so');
+	ready.runEffects();
+	await tick();
+	await tick();
+	tree = ready.renderAgain(ready.entry.component, ready.props);
+	assert.doesNotMatch(text(tree), /modelLoading/, '★ resolved: the notice must go away');
+	assert.doesNotMatch(text(tree), /modelFailed/);
+
+	const failed = await bootCard({ modelCatalog: async () => ({ ok: false, error: { code: 'x', message: 'y' } }) });
+	tree = failed.renderComponent(failed.entry.component, failed.props);
+	failed.runEffects();
+	await tick();
+	await tick();
+	tree = failed.renderAgain(failed.entry.component, failed.props);
+	assert.match(text(tree), /modelFailed/, '★ a failed read is named, not reported as still loading');
+	assert.doesNotMatch(text(tree), /modelLoading/);
+});
+
+test('the badge popover is an opaque surface with a two-column layout', async () => {
+	// 2026-11-30, web GUI: the panel used `--dsw-specific-menu` (a 64 %-alpha
+	// colour) with no backdrop filter, so the conversation showed through it, and
+	// `.ccbKey{flex:none}` let a long label squeeze the value column to one
+	// character per line.
+	const source = await readFile(CLIENT_ENTRY, 'utf8');
+	const rule = (selector) => {
+		const match = source.match(new RegExp(`${selector.replace('.', '\\.')}\\{([^}]*)\\}`));
+		assert.ok(match, `${selector} must be styled`);
+		return match[1];
+	};
+	assert.doesNotMatch(source, /background:var\(--dsw-specific-menu\)/, 'a translucent menu tint is not a surface');
+	assert.match(rule('.ccbPanel'), /background:var\(--dsw-alias-(hovercard-bg|bg-layer-1)\)/);
+	assert.match(rule('.ccbRow'), /display:grid/);
+	assert.doesNotMatch(rule('.ccbKey'), /flex:none/);
 });
