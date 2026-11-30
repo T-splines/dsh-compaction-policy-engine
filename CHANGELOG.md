@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.17] - 2026-11-30
+
+### Fixed — the engine is read the companion service with `ctx.get`, not `ctx.inject`
+
+0.5.16 fetched the companion's live policy with `ctx.inject([…])`. In cordis an
+inject whose dependency never arrives leaves the fiber pending, and the host
+then stops calling the engine at all — no gate check, no diagnostic. It only
+shows on a profile whose companion row is absent (the bundle inserts one by
+default), which is exactly what the e2e "unstated threshold" scenario strips
+down, and that scenario went red in CI. The service is now read on demand with
+`ctx.get`, so an engine without a companion row stays usable and keeps
+reporting; the signature check in `policyFor` still picks the service up as
+soon as the row mounts. The e2e scenario now asserts the engine states the
+threshold and layer it applies.
+
 ## [0.5.16] - 2026-11-30
 
 ### Fixed — the policy reaches the engine through the loader, not a file poll
