@@ -4,6 +4,50 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.16] - 2026-11-30
+
+### Fixed — the policy reaches the engine through the loader, not a file poll
+
+The engine had three channels for the user's document, and on dsh 0.2.2 two of
+them were dead: `installSection` — the `settings` service API the plugin called
+since 0.5.0 — exists nowhere in that host, and `settings.yaml` is absent on
+profiles that ship the importer. The one channel left was a one-second poll of
+`cordis.patch.yml` whose path the plugin derived itself; 0.5.15 fixed the path,
+but "the user's policy arrives" still hung on a file read. Measured on a Win11
+desktop over 2026-11-24 → 11-30: every automatic compaction ran on the 0.8
+baseline while the card read 42%.
+
+The companion row (`compaction-control-settings`) now provides its own config as
+a cordis service. The loader resolves that config into volatile cells and
+updates them in place on every card save, so the engine's view of the document
+is live: no file, no poll, no path. The engine overlays it on the composition
+and re-reads it by value before each policy lookup, so a save applies to the
+next compaction. The file readers stay as the fallback for a profile without
+the companion row, and the engine now uses the exact `profileContext.patchPath`
+the host reports instead of deriving one.
+
+### Added — the engine reports the policy it applies
+
+The engine writes the policy it resolved (threshold, retain, `auto`, source,
+mount) into a volatile `runtime` cell. The settings card and the session badge
+read it and say so when it disagrees with the saved document or never arrives —
+"saved but never delivered" used to look exactly like "in force". The card and
+the badge popover gain an **Applied by the engine** line; the badge dot turns
+amber on a mismatch.
+
+### Fixed — settings card and session badge (web)
+
+- The badge popover was translucent (`--dsw-specific-menu` is a 64 %-alpha tint
+  with no backdrop filter, so the conversation showed through it) and its
+  two-column layout collapsed — `.ccbKey{flex:none}` let a long label squeeze the
+  value column to one character per line. It is now an opaque surface with a
+  grid layout; the panel is 320 px wide.
+- The model-list notice rendered "Reading the model list…" for as long as the
+  card stayed open and never while loading: the condition was inverted. It now
+  shows while loading, names a failed read, and disappears once the list is in.
+- Card controls had three different widths and a left edge that moved with the
+  presence of a Reset button; they are 220 px and right-aligned in every row.
+
 ## [0.5.15] - 2026-11-28
 
 ### Fixed — the policy now reaches the engine on the Windows desktop host
