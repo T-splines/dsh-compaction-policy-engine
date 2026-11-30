@@ -187,6 +187,19 @@ test('the home the host reports outranks the environment', () => {
 	assert.equal(resolveDshHome({ DSH_HOME: '  ' }, '  '), join(homedir(), '.dsh'), 'a blank host home is not an answer either');
 });
 
+test('the exact patch path the host reports is the only candidate', () => {
+	// `ctx.profileContext.patchPath` is the file the launcher resolved — the
+	// same value the config editor reads. Deriving the path from a profile name
+	// is what missed on Windows (2026-11-28); the host's own path needs no
+	// derivation at all. Once it is known, no other profile's file is tried:
+	// falling through to `web` would apply that profile's policy whenever this
+	// profile carries no entry.
+	const exact = resolve(tmpdir(), 'cc-exact', 'cordis.patch.yml');
+	assert.deepEqual(patchFilePaths({ DSH_PROFILE: 'web' }, 'desktop', '/from/host', exact), [exact]);
+	assert.deepEqual(patchFilePaths({}, undefined, undefined, exact), [exact], 'even with no profile known');
+	assert.equal(patchFilePaths({}, 'desktop', '/from/host')[0], resolve('/from/host', 'profiles', 'desktop', 'cordis.patch.yml'), 'unchanged without a reported path');
+});
+
 test('watchPatchFile says once when no candidate file exists, then stops', async () => {
 	// "Missing is the normal case for every candidate but one" — but missing
 	// for *all* of them means the engine runs on the composition defaults, and

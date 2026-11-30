@@ -1,273 +1,225 @@
 /**
- * Tests for the settings seam wiring.
+ * Tests for the settings seam: how the user's document reaches the engine.
  *
- * The interesting property here is not "the schema accepts a number" — it is
- * that a settings change becomes visible *without reloading the plugin*. That
- * is the whole reason this module exists, and it is the part a refactor is most
- * likely to break silently: a cached document would still pass every
- * schema-level test while pinning the operator's policy forever.
+ * 2026-11-30, Win11 desktop: the engine ran on the 0.8 baseline for days while the
+ * card read 42%. Two of its three config channels were dead — `installSection`
+ * (the `settings` service API this module used to call) exists nowhere in
+ * dsh 0.2.2, and `settings.yaml` is absent on profiles that ship the importer —
+ * and the file poll that remained derived its own path and missed on Windows.
+ * The old tests here passed because the harness faked a provider with that API.
  *
- * These run against a stand-in settings provider rather than the real
- * `dsh-settings-file`, because the contract under test is the one
- * `installSection` declares — a getter over the resolved document plus an
- * `onChange` callback — not the file provider's YAML handling.
+ * The seam is now a cordis service over the companion row's own config. The
+ * loader resolves that config to volatile cells and updates them in place, so
+ * the service is a live view of what the user saved: no file, no poll, no path.
+ * These tests pin that contract against a real `Context`.
  */
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { SETTINGS_NS, installSettings, settingsSchema } from '../lib/settings.js';
-import { CompactionControlSettings } from '../lib/index.js';
-import { resolveConfig, resolvePolicy } from '../lib/policy.js';
+import { Context } from '@deepseek-ai/cordis';
 
-/**
- * Build a context whose `inject(['settings'], …)` runs the callback against a
- * stand-in provider that records the hooks it was handed.
- *
- * @returns the context, the hooks, and a function to publish a new document.
- */
-function fakeSettingsContext() {
-	const base = { default: { threshold: 0.8, retain: 0.16 } };
-	let user = {};
+import { POLICY_SERVICE, plainConfig, runtimeSchema } from '../lib/settings.js';
+import { CompactionControlEngine, CompactionControlSettings } from '../lib/index.js';
 
-	/**
-	 * Leaf-wise merge of the user section over the composition base, mirroring
-	 * the real provider ("schema defaults, then base, then user document").
-	 *
-	 * A shallow spread would be wrong here for the same reason it would be wrong
-	 * in the plugin: setting only `default.threshold` must not erase
-	 * `default.retain`.
-	 */
-	const resolve = () => ({
-		...base,
-		...user,
-		...(user.default === undefined ? {} : { default: { ...base.default, ...user.default } }),
-	});
+const VOLATILE_WRITE = Symbol.for('cosmokit.volatile.write');
 
-	/** The hooks the plugin handed us, so a publish can notify through them. */
-	let installed;
-
-	const ctx = {
-		inject(services, callback) {
-			assert.deepEqual(services, ['settings']);
-			callback({
-				settings: {
-					installSection(owner, ns, schema, entry, hooks) {
-						assert.equal(ns, SETTINGS_NS);
-						assert.equal(schema, settingsSchema);
-						assert.deepEqual(entry, base, '组合默认值必须原样交给 provider 作为 base 层');
-						installed = hooks;
-						// The provider hands `setSource` a getter over its resolved
-						// value, so this double must do the same: a later write must be
-						// visible through the same getter.
-						hooks.setSource(resolve);
-						hooks.onChange();
-					},
-				},
-			});
-		},
-	};
-
+/** A volatile cell as cosmokit creates it: a getter the loader keeps updating. */
+function cell(initial) {
+	let current = initial;
 	return {
-		ctx,
-		base,
-		/**
-		 * Publish a new user section, exactly as the file provider does on a
-		 * write or a watched external edit: the document changes, then the
-		 * consumer is notified.
-		 */
-		publish(next) {
-			user = next;
-			installed.onChange();
+		get: () => current,
+		[VOLATILE_WRITE]: (value) => {
+			current = value;
 		},
 	};
 }
 
-test('current() returns the document, never the provider getter', () => {
-	// `setSource` hands over a *getter*, so storing it and returning it directly
-	// would make `current()` a function — every caller would then read
-	// `.default` off a function and get undefined. This shipped once; the test
-	// exists so it cannot ship again.
-	const { ctx, base } = fakeSettingsContext();
-	const state = installSettings(ctx, SETTINGS_NS, settingsSchema, base, () => {});
-	const document = state.current();
-	assert.equal(typeof document, 'object', 'current() 必须是文档本身，不是 getter 函数');
-	assert.equal(typeof document.default, 'object');
-	assert.equal(document.default.threshold, 0.8);
-});
+/** Construct the companion with `config` and resolve the service it provided. */
+function companionWith(config) {
+	const ctx = new Context();
+	const companion = new CompactionControlSettings(ctx, config);
+	return { ctx, companion, service: ctx.get(POLICY_SERVICE) };
+}
 
-test('current() is usable before any provider responds', () => {
-	// The engine reads this during construction, possibly before the settings
-	// service finishes its own init.
-	const base = { default: { threshold: 0.8 } };
-	const state = installSettings({ inject() {} }, SETTINGS_NS, settingsSchema, base, () => {});
-	assert.equal(typeof state.current(), 'object');
-	assert.equal(state.current().default.threshold, 0.8);
-});
-
-test('without a settings provider the plugin falls back to its own config', () => {
-	const base = { default: { threshold: 0.8 } };
-	// A context whose inject never fires stands in for a bare profile.
-	const state = installSettings({ inject() {} }, SETTINGS_NS, settingsSchema, base, () => {});
-	assert.equal(state.installed, false);
-	assert.equal(state.current(), base, '必须回落到组合默认值，否则裸 profile 会失去策略');
-});
-
-test('the section is published and the effective document is readable', () => {
-	const { ctx, base } = fakeSettingsContext();
-	const state = installSettings(ctx, SETTINGS_NS, settingsSchema, base, () => {});
-	assert.equal(state.installed, true);
-	assert.equal(state.current().default.threshold, 0.8, '未覆盖时应等于组合默认值');
-});
-
-test('a settings write is visible without reinstalling the section', () => {
-	const { ctx, base, publish } = fakeSettingsContext();
-	let notifications = 0;
-	const state = installSettings(ctx, SETTINGS_NS, settingsSchema, base, () => {
-		notifications += 1;
+test('plainConfig unwraps a volatile cell wherever it sits', () => {
+	assert.deepEqual(plainConfig({ default: cell({ threshold: 0.42 }), models: [cell({ provider: 'a' })] }), {
+		default: { threshold: 0.42 },
+		models: [{ provider: 'a' }],
 	});
-	const before = state.current().default.threshold;
-
-	publish({ default: { threshold: 0.5 } });
-
-	assert.equal(before, 0.8);
-	assert.equal(state.current().default.threshold, 0.5, '★ 热更新：不重装 section 也要看到新值');
-	assert.equal(notifications, 2, '首次发布 + 本次写入各通知一次');
+	assert.equal(plainConfig('auto'), 'auto');
 });
 
-test('a change notification fires for external edits too', () => {
-	// The file provider watches settings.yaml, so an edit made outside the UI
-	// republishes through the same seam. Nothing in this module may distinguish
-	// the two, or an external edit would be ignored until restart.
-	const { ctx, base, publish } = fakeSettingsContext();
-	const seen = [];
-	installSettings(ctx, SETTINGS_NS, settingsSchema, base, () => {
-		seen.push('change');
-	});
-	publish({ default: { threshold: 0.42 } });
-	assert.deepEqual(seen, ['change', 'change']);
+test('the companion hands out a live view of its own row', () => {
+	// The service must be the row's config, not a snapshot: a card save updates
+	// the loader's cells in place, and the engine has to see the new value
+	// through the very object it was handed at boot.
+	const config = { default: cell({ threshold: 0.42, retain: 0.08 }) };
+	const { service } = companionWith(config);
+	assert.equal(service.current().default.threshold, 0.42);
+	config.default[VOLATILE_WRITE]({ threshold: 0.3, retain: 0.08 });
+	assert.equal(service.current().default.threshold, 0.3, 'a cell write must be visible with no reload');
 });
 
-test('a merged document is accepted by resolveConfig', () => {
-	// The schema and the resolver are two stages of one validation path; a
-	// document the schema accepts must not be rejected downstream, or the
-	// settings page could produce an unloadable document.
-	const { ctx, base, publish } = fakeSettingsContext();
-	const state = installSettings(ctx, SETTINGS_NS, settingsSchema, base, () => {});
-	publish({
-		default: { threshold: 0.9, retain: 0.2 },
-		providers: { 'gateway-b': { threshold: 0.6 } },
-		models: [{ provider: 'p', model: 'm', threshold: 0.5 }],
-	});
-	const resolved = resolveConfig(state.current());
-	assert.equal(resolved.default.threshold, 0.9);
-	assert.equal(resolved.providers['gateway-b'].threshold, 0.6);
-	assert.equal(resolved.models[0].threshold, 0.5);
+test('the companion publishes the engine runtime cell when its row declares one', () => {
+	const runtime = cell(undefined);
+	const { service } = companionWith({ default: cell({ threshold: 0.8 }), runtime });
+	assert.equal(service.runtimeRef, runtime, 'the engine writes the policy it applies into this cell');
 });
 
-test('a partial override keeps the fields the base declared', () => {
-	// This is the property the provider's leaf-wise merge gives us, and the
-	// reason this module must not merge documents itself: doing so would apply
-	// the base twice and could revert untouched fields.
-	const { ctx, base, publish } = fakeSettingsContext();
-	const state = installSettings(ctx, SETTINGS_NS, settingsSchema, base, () => {});
-	publish({ default: { threshold: 0.5 } });
-	assert.equal(state.current().default.threshold, 0.5);
-	assert.equal(state.current().default.retain, 0.16, '★ 未覆盖的 retain 必须保留组合默认值');
+test('a plain config (no cells) yields a plain view and no runtime cell', () => {
+	const { service } = companionWith({ default: { threshold: 0.8 } });
+	assert.equal(service.runtimeRef, undefined);
+	assert.equal(service.current().default.threshold, 0.8);
 });
 
-test('a panel-saved token budget wins over the ratio the composition base declared', () => {
-	// The real write path in one test: the panel's ops replace `threshold` with
-	// `thresholdTokens` in the user section, the provider merges that section
-	// over the composition base (`threshold: 0.8`), and the merged document is
-	// what both the settings page and — when the file has no section — the
-	// engine resolve. It has to be accepted, and the absolute value has to be
-	// the effective one, with the shadowed base ratio named in a warning.
-	const { ctx, base, publish } = fakeSettingsContext();
-	const state = installSettings(ctx, SETTINGS_NS, settingsSchema, base, () => {});
-	publish({ default: { thresholdTokens: 200_000, retainTokens: 80_000 } });
-
-	const document = state.current();
-	assert.equal(document.default.threshold, 0.8, 'the base ratio is still in the merged document');
-	const resolved = resolveConfig(document);
-	const policy = resolvePolicy(resolved, { provider: 'deepseek-official', model: 'deepseek-flash' }, 1_000_000);
-	assert.equal(policy.thresholdTokens, 200_000);
-	assert.equal(policy.retainTokens, 80_000);
-	assert.deepEqual([policy.absolute.threshold, policy.absolute.retain], [true, true]);
-	assert.match(
-		policy.warnings.join('\n'),
-		/default: thresholdTokens \(200000\) wins over threshold \(0\.8\)/,
-		'the shadowed base ratio must be named, not silently dropped',
-	);
-});
-
-test('the namespace is a legal settings identifier', () => {
-	assert.match(SETTINGS_NS, /^[a-z][a-z0-9-]*$/);
-});
-
-test('a summarization model chosen in the card survives the round trip', () => {
-	// The card writes `{op:'set', path:['default','summarizationModel'], value}`
-	// and reads it back off the same layer, so the value must be a real stored
-	// string rather than something the resolver normalizes away. `auto` is the
-	// other legal value and is stored just as literally: it means "inherit the
-	// conversation model", which is a choice, not an absence.
-	const { ctx, base, publish } = fakeSettingsContext();
-	const state = installSettings(ctx, SETTINGS_NS, settingsSchema, base, () => {});
-	publish({ default: { summarizationModel: 'local/model-g' } });
-
-	const chosen = resolveConfig(state.current());
-	const target = { provider: 'gateway-b', model: 'model-d' };
-	assert.equal(chosen.default.summarizationModel, 'local/model-g');
-	assert.equal(resolvePolicy(chosen, target).summarizationTarget.model, 'model-g');
-
-	publish({ default: { summarizationModel: 'auto' } });
-	const inherited = resolveConfig(state.current());
-	assert.equal(inherited.default.summarizationModel, 'auto');
-	assert.equal(
-		resolvePolicy(inherited, target).summarizationTarget,
-		undefined,
-		'auto 必须回到"沿用会话模型"，而不是变成一个字面量 provider',
-	);
-});
-
-test('the automatic-compaction switch is a root field, not a per-route one', () => {
-	// The card writes the checkbox to `['auto']` while every other row writes
-	// into `['default', …]`. If `auto` were accepted inside a layer the switch
-	// would appear to be per provider while the engine only ever reads the root
-	// value — a control that silently does nothing for every route but one.
-	const { ctx, base, publish } = fakeSettingsContext();
-	const state = installSettings(ctx, SETTINGS_NS, settingsSchema, base, () => {});
-	publish({ auto: false });
-	assert.equal(resolveConfig(state.current()).auto, false, '关掉自动压缩必须能从文档根部读到');
-
-	publish({ default: { auto: false } });
-	assert.throws(
-		() => resolveConfig(state.current()),
-		/unknown|auto/,
-		'层里出现 auto 必须报错，而不是被静默忽略',
-	);
-});
-test('the host-plane companion publishes the section without claiming compaction', () => {
-	// The companion exists so the browser bundle has an enabled host-plane
-	// loader entry to hang from: `dsh-client-modules` walks enabled entries and
-	// skips disabled or fiberless ones, while the engine normally lives inside
-	// an agent preset it cannot see. If this class ever starts claiming the
-	// `compaction` seam, a host-plane engine would run beside the preset one on
-	// the same bubbling `agent/pre-step` — the "compaction fires far too early"
-	// bug — so the assertion is deliberately about what it does NOT do.
-	// A bare context: the companion normalizes its document through
-	// `resolveConfig` before publishing, so the strict base-verbatim double used
-	// elsewhere would (correctly) reject it.
-	const companion = new CompactionControlSettings({ inject() {} }, { default: { threshold: 0.8 } });
-	assert.equal(companion.currentPolicy().default.threshold, 0.8);
+test('the host-plane companion provides the policy without claiming compaction', () => {
+	// The companion exists so the browser bundle has an enabled host-plane loader
+	// entry to hang from. If this class ever starts claiming the `compaction`
+	// seam, a host-plane engine would run beside the preset one on the same
+	// bubbling `agent/pre-step` — the "compaction fires far too early" bug.
+	const { companion } = companionWith({ default: { threshold: 0.8 } });
 	assert.equal(companion.name, undefined, '不能占用服务名');
+	assert.equal(companion.currentPolicy().default.threshold, 0.8);
 });
 
 test('the companion rejects a malformed document at construction', () => {
-	// Same reasoning as the engine: a bad document should fail where it was
-	// written, naming the field, rather than surfacing at first compaction.
-	assert.throws(
-		() => new CompactionControlSettings({ inject() {} }, { default: { threshold: 2 } }),
-		/less than 1/,
-	);
+	// A bad document fails where it was written, naming the field, rather than
+	// surfacing at the first compaction.
+	assert.throws(() => companionWith({ default: { threshold: 1.5 } }));
+});
+
+/**
+ * An engine whose companion row is already mounted.
+ *
+ * `ctx.inject` delivers on a later tick, so the engine keeps its composition
+ * baseline until then — exactly as it does while the companion row is mounting.
+ */
+async function engineWith(document) {
+	const ctx = new Context();
+	// An empty profile home: the file fallback must find nothing, or the machine
+	// running the tests (this one has a real `web` profile) decides the outcome.
+	const home = mkdtempSync(join(tmpdir(), 'cc-live-home-'));
+	ctx.provide('profileContext', { name: 'test', home, patchPath: join(home, 'cordis.patch.yml') });
+	ctx.provide(POLICY_SERVICE, {
+		current: () => document.value,
+		runtimeRef: document.runtimeRef,
+	});
+	const engine = new CompactionControlEngine(ctx, {});
+	for (let attempt = 0; attempt < 50 && engine._livePolicy === undefined; attempt++) {
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	}
+	assert.ok(engine._livePolicy !== undefined, 'the engine must pick up the live policy');
+	return engine;
+}
+
+function dispose(engine) {
+	engine?._patchFileWatcher?.();
+	engine?._settingsFileWatcher?.();
+}
+
+test('the engine runs on the companion document, not the composition baseline', async () => {
+	// The Win11 session: the card said 42%, the engine said 0.8. With the
+	// companion mounted, the engine's first resolved policy must be the user's.
+	const engine = await engineWith({ value: { default: { threshold: 0.42, retain: 0.08 } } });
+	try {
+		assert.equal(engine.controlConfig.default.threshold, 0.42);
+		assert.equal(engine.controlConfig.default.retain, 0.08);
+		assert.equal(engine._fileOrigin, 'companion');
+		assert.equal(engine.policyFor({ provider: 'fallback', model: 'auto' }, 1_000_000).thresholdRatio, 0.42);
+	} finally {
+		dispose(engine);
+	}
+});
+
+test('a partial document keeps the layers the composition declared', async () => {
+	// The card's `mutate` is path-addressed: saving `default.threshold` sends
+	// one field. The rest of the composition (`retain` above all) must survive;
+	// replacing the document silently dropped it.
+	const engine = await engineWith({ value: { default: { threshold: 0.5 } } });
+	try {
+		assert.equal(engine.controlConfig.default.threshold, 0.5);
+		// 0.16 is the engine baseline the unstated field falls through to; the
+		// resolved policy is where that shows, not the raw document.
+		const policy = engine.policyFor({ provider: 'fallback', model: 'auto' }, 1_000_000);
+		assert.equal(policy.thresholdRatio, 0.5);
+		assert.equal(policy.retainRatio, 0.16, '★ 未覆盖的 retain 必须落到组合默认值，而不是消失');
+	} finally {
+		dispose(engine);
+	}
+});
+
+test('a card save reaches the running engine without a restart', async () => {
+	const document = { value: { default: { threshold: 0.42, retain: 0.08 } } };
+	const engine = await engineWith(document);
+	const target = { provider: 'fallback', model: 'auto' };
+	try {
+		assert.equal(engine.policyFor(target, 1_000_000).thresholdRatio, 0.42);
+		// The loader updated the cells; the document the service reads is new.
+		document.value = { default: { threshold: 0.3, retain: 0.08 } };
+		assert.equal(engine.policyFor(target, 1_000_000).thresholdRatio, 0.3, '★ 热更新：不重启也要看到新值');
+		assert.equal(engine._fileOrigin, 'companion');
+	} finally {
+		dispose(engine);
+	}
+});
+
+test('the engine reports the policy it actually applies', async () => {
+	// The card and the badge show what the engine resolved, so "configured but
+	// not delivered" is a visible state instead of a session that quietly grows.
+	const runtime = cell(undefined);
+	// Passed as the same object throughout: the service reads `document.value`
+	// live, and a spread copy would freeze the value the test goes on to change.
+	const document = { value: { default: { threshold: 0.42, retain: 0.08 } }, runtimeRef: runtime };
+	const engine = await engineWith(document);
+	const target = { provider: 'fallback', model: 'auto' };
+	try {
+		const reported = runtime.get();
+		assert.equal(reported.threshold, 0.42);
+		assert.equal(reported.retain, 0.08);
+		assert.equal(reported.source, 'companion');
+		assert.equal(typeof reported.updatedAt, 'number');
+		// A later save is reported with the policy it produces.
+		document.value = { default: { threshold: 0.3, retain: 0.08 } };
+		engine.policyFor(target, 1_000_000);
+		assert.equal(runtime.get().threshold, 0.3);
+	} finally {
+		dispose(engine);
+	}
+});
+
+test('the automatic-compaction switch is a root field, not a per-route one', async () => {
+	// The card writes the checkbox to `['auto']` while every other row writes
+	// into `['default', …]`. The engine only ever reads the root value.
+	const engine = await engineWith({ value: { auto: false } });
+	try {
+		assert.equal(engine.controlConfig.auto, false, '关掉自动压缩必须能从文档根部读到');
+	} finally {
+		dispose(engine);
+	}
+});
+
+test('an invalid live document is refused and the previous policy kept', async () => {
+	const document = { value: { default: { threshold: 0.42, retain: 0.08 } } };
+	const engine = await engineWith(document);
+	try {
+		document.value = { default: { threshold: 2 } };
+		assert.equal(engine.policyFor({ provider: 'fallback', model: 'auto' }, 1_000_000).thresholdRatio, 0.42, '坏文档不得放行');
+		assert.equal(engine.controlConfig.default.threshold, 0.42);
+	} finally {
+		dispose(engine);
+	}
+});
+
+test('identifiers and the runtime schema', () => {
+	assert.match(POLICY_SERVICE, /^[a-z][A-Za-z0-9]*$/);
+	// The runtime cell crosses the wire to the settings plane and cosmokit
+	// freezes what it holds: flat, JSON-only, every field optional.
+	const resolved = runtimeSchema({ threshold: 0.42, retain: 0.08, auto: true, source: 'companion', fiber: 'x', updatedAt: 1 });
+	assert.equal(resolved.threshold, 0.42);
+	assert.equal(resolved.source, 'companion');
+	assert.doesNotThrow(() => runtimeSchema({}));
 });

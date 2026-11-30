@@ -12,6 +12,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Context } from '@deepseek-ai/cordis';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +34,7 @@ test('the companion registers the standing automatic-compaction rule', () => {
 			if (!services.includes('systemPrompt')) return;
 			callback({ systemPrompt: { section: (section) => sections.push(section) } });
 		},
+		provide() {},
 	};
 	new CompactionControlSettings(ctx, { default: { threshold: 0.6 } });
 	assert.equal(sections.length, 1, 'exactly one section, registered once');
@@ -45,5 +47,5 @@ test('the companion registers the standing automatic-compaction rule', () => {
 });
 
 test('the companion stays loadable with no system-prompt service', () => {
-	assert.doesNotThrow(() => new CompactionControlSettings({ inject() {} }, { default: { threshold: 0.6 } }));
+	assert.doesNotThrow(() => new CompactionControlSettings(new Context(), { default: { threshold: 0.6 } }));
 });
