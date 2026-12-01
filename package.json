@@ -27,30 +27,21 @@
     "test:e2e": "e2e/run.sh",
     "prepublishOnly": "npm test"
   },
-  "keywords": [
-    "dsh",
-    "dsh-plugin",
-    "deepseek-harness",
-    "cordis",
-    "compaction",
-    "context-management",
-    "threshold",
-    "summarization"
-  ],
-  "license": "MIT",
-  "author": "T-splines",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/T-splines/dsh-compaction-policy-engine.git"
-  },
-  "homepage": "https://github.com/T-splines/dsh-compaction-policy-engine#readme",
-  "bugs": {
-    "url": "https://github.com/T-splines/dsh-compaction-policy-engine/issues"
-  },
   "peerDependencies": {
     "@deepseek-ai/dsh-compaction-basic": ">=0.2.1-0 <0.3.0-0",
     "@deepseek-ai/schemastery": "^3.18.2",
     "@deepseek-ai/cosmokit": "^1.8.3"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/cosmokit": "1.9.0",
+    "@deepseek-ai/dsh-compaction": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-compaction-basic": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "dsh": ">=0.2.1-0 <0.3.0-0"
   },
   "dsh": {
     "manifestVersion": 1,
@@ -67,8 +58,24 @@
       ]
     }
   },
-  "engines": {
-    "node": ">=20.0.0",
-    "dsh": ">=0.2.1-0 <0.3.0-0"
-  }
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis",
+    "compaction",
+    "context-management",
+    "threshold",
+    "summarization"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/T-splines/dsh-compaction-policy-engine.git"
+  },
+  "homepage": "https://github.com/T-splines/dsh-compaction-policy-engine#readme",
+  "bugs": {
+    "url": "https://github.com/T-splines/dsh-compaction-policy-engine/issues"
+  },
+  "author": "T-splines"
 }
