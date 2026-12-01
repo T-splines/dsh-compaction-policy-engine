@@ -1331,3 +1331,31 @@ test('the badge popover is an opaque surface with a two-column layout', async ()
 	assert.match(rule('.ccbRow'), /display:grid/);
 	assert.doesNotMatch(rule('.ccbKey'), /flex:none/);
 });
+
+test('the card and the popover name the presets the takeover row rewrote, and stay silent without that row', async () => {
+	// 2026-12-01: dsh-web-app's presets run the stock engine inside an isolated
+	// `compaction` group, so `/compact` there ignored the policy. The takeover
+	// row swaps that row and the engine reports which presets it reached; the
+	// operator must be able to see that from the card instead of trusting it.
+	const runtime = { threshold: 0.42, retain: 0.08, auto: true, source: 'companion', fiber: 'root', presets: ['standard', 'minimal'] };
+	const ready = await bootCard();
+	ready.props.useEngineRuntime = () => ({ status: 'ready', value: runtime });
+	let tree = ready.renderComponent(ready.entry.component, ready.props);
+	assert.match(text(tree), /presetsLabel: standard, minimal/, 'the card lists the taken-over presets');
+	assert.match(text(tree), /presetsHint/);
+
+	const bare = await bootCard();
+	bare.props.useEngineRuntime = () => ({ status: 'ready', value: { ...runtime, presets: undefined } });
+	tree = bare.renderComponent(bare.entry.component, bare.props);
+	assert.doesNotMatch(text(tree), /presetsLabel/, 'without the takeover row there is nothing to claim');
+
+	const headless = await bootCard();
+	headless.props.useEngineRuntime = () => ({ status: 'ready', value: { ...runtime, presets: [] } });
+	tree = headless.renderComponent(headless.entry.component, headless.props);
+	assert.match(text(tree), /presetsLabel: presetsNone/, 'a composition with no presets says so');
+
+	const badge = await renderBadge({ clickBadge: true, eventSource: makeEventSource() });
+	badge.props.useEngineRuntime = () => ({ status: 'ready', value: runtime });
+	const panel = text(badge.renderComponent(badge.badge.component, badge.props));
+	assert.match(panel, /presetsLabel[\s\S]*standard, minimal/, 'the popover carries the same line');
+});
