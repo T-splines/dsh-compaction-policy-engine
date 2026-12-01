@@ -64,7 +64,7 @@ models[]  →  providers{}  →  default
   用量，不得因为自认为「上下文快满了」而停止、缩短或移交工作。
 - **手动 `/compact` 是持久工作。** 客户端断线/重连不会杀死一次 20–40 秒的压缩事务；无法开始
   时如实报告原因，不把空锁说成「已有压缩在跑」。
-- **有测试。** 198 个 `node --test` 用例，分布在 13 个文件，覆盖真实 bundle 渲染、三层解析、
+- **有测试。** 239 个 `node --test` 用例，分布在 15 个文件，覆盖真实 bundle 渲染、三层解析、
   单位换算、补丁文件解析和手动压缩保留量。
 
 ## 安装与挂载
@@ -350,7 +350,7 @@ Models 页脚 → **Compaction policy** 卡片：
 npm test
 ```
 
-198 个用例，分布在 13 个文件，包括：
+239 个用例，分布在 15 个文件，包括：
 
 - `manual-compaction.test.js` — 闸门重试、UI 信号中断、真实失败、诚实消息，以及对已安装官方包
   的契约断言；
@@ -363,7 +363,13 @@ npm test
   `unstated-threshold.test.js` — 摘要回退、补丁 entry 形状、settings 合并、摘要框架与
   未声明阈值告警；
 - `client-policy.test.js` / `client.test.js` — 面板计算、单位切换、供应商层、会话徽标、
-  非法值拦截、内联 bundle 一致性。
+  非法值拦截、内联 bundle 一致性、引擎上报行（双单位 token 优先）、预设接管行；
+- `presets.test.js` — 预设接管的纯变换（rc.5 四种形状、`!!js` 节点、已接管、非隔离组、
+  原版带 config）、假 loader 只更新一次且幂等、树不稳定超时仍接管、`loader/patch-context`
+  钩子在重新同步时重做替换、`reapply()`；
+- `realm-deferral.test.js` — 宿主平面引擎对 realm 内策略引擎让路（且不测量）、原版/自身/
+  无 ctx 不让路、品牌跨模块副本、runtime 的 `preset`/`presets`、接管事件触发重发布、
+  原版 realm 触发一次 reapply。
 
 ## 支持的平台
 
@@ -371,9 +377,9 @@ npm test
 
 | 平台 | 版本 | 结果 | 验证方式 |
 |:--|:--|:--|:--|
-| macOS | 26.6.2 arm64 | ✅ 198/198 | 本机全量 `npm test` |
-| Windows | 11 22631 x64 | ✅ 198/198 | 真机全量 `npm test` |
-| Linux | ubuntu-latest x64 | ✅ 198/198 | GitHub Actions（Node 20 / 22） |
+| macOS | 26.12.1 arm64 | ✅ 239/239 | 本机全量 `npm test`（2026-12-01，0.5.18） |
+| Windows | 11 22631 x64 | ✅ 239/239 | 真机全量，桌面版运行时 node 24.21 + pnpm（2026-12-01，0.5.18） |
+| Linux | ubuntu-latest x64 | ✅ 239/239 | GitHub Actions（Node 20 / 22，0.5.18） |
 
 Windows 一行是 2026-11-25 才加上的：在那之前 CI 只跑 `ubuntu-latest`，
 而用户主要在 Windows 上用。第一次在真机跑就抓出两个 Windows 独有的测试

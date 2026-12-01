@@ -78,7 +78,7 @@ A model can override `threshold` while still inheriting `retain`, `maxTokens`,
   "I think my context is nearly full" refusal loop observed in long sessions.
 - **Manual `/compact` is durable.** A client disconnect or reconnect does not kill a 20–40 s
   compaction transaction; the command reports the real reason when it cannot start.
-- **Tested.** 198 `node --test` cases across 13 files, including a real-bundle client
+- **Tested.** 239 `node --test` cases across 15 files, including a real-bundle client
   evaluation, policy resolution, unit conversion, patch-file parsing and manual-compaction
   retention.
 
@@ -369,7 +369,7 @@ the deployed policy.
 npm test
 ```
 
-198 cases across 13 files, including:
+239 cases across 15 files, including:
 
 - `manual-compaction.test.js` — gate retry, UI signal abort, real failures, honest messages,
   and a contract assertion against the installed official package;
@@ -384,7 +384,16 @@ npm test
   `unstated-threshold.test.js` — summarizer fallback, patch entry shapes, settings merge,
   summary framing and the unstated-threshold warning;
 - `client-policy.test.js` / `client.test.js` — panel calculations, unit switching, provider
-  layers, session badge, illegal value blocking, inline bundle consistency.
+  layers, session badge, illegal value blocking, inline bundle consistency, the engine
+  report line (tokens first when both units exist), the preset-takeover line;
+- `presets.test.js` — the takeover as a pure transform (all four 0.2.2 preset shapes,
+  `!!js` nodes, already ours, non-isolated group, stock row with config), a fake loader
+  updated once and idempotently, a tree that never settles, the `loader/patch-context`
+  hook re-making the swap on re-sync, `reapply()`;
+- `realm-deferral.test.js` — the host-plane engine standing down for a realm policy engine
+  (without measuring), not standing down for a stock engine / itself / no context, the
+  brand across module copies, runtime `preset`/`presets`, re-publish on the takeover
+  event, one `reapply` for a stock realm.
 
 ## Tested platforms
 
@@ -393,9 +402,9 @@ assumed:
 
 | Platform | Version | Result | How |
 |:--|:--|:--|:--|
-| macOS | 26.6.2 arm64 | ✅ 198/198 | full `npm test` on the machine |
-| Windows | 11 22631 x64 | ✅ 198/198 | full `npm test` on real hardware |
-| Linux | ubuntu-latest x64 | ✅ 198/198 | GitHub Actions (Node 20 / 22) |
+| macOS | 26.12.1 arm64 | ✅ 239/239 | full `npm test` on the machine (2026-12-01, 0.5.18) |
+| Windows | 11 22631 x64 | ✅ 239/239 | full run on real hardware, desktop runtime node 24.21 + pnpm (2026-12-01, 0.5.18) |
+| Linux | ubuntu-latest x64 | ✅ 239/239 | GitHub Actions (Node 20 / 22, 0.5.18) |
 
 The Windows row was added on 2026-11-25, when CI ran `ubuntu-latest` only and most
 users were on Windows. The first real Windows run found two Windows-only failures (POSIX path assertions,
