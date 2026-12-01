@@ -4,6 +4,48 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.18] - 2026-12-01
+
+### Added — every agent preset runs the policy engine, `/compact` included
+
+dsh-web-app's presets (`cordis`, `minimal`, `ptc`, `standard`) each isolate
+`ctx.compaction` around the stock `compaction-basic` and disable the host plane's
+`command-compact` and `tool-result-pruner`. With the engine on the host plane, a
+preset session got the policy for automatic compaction only; `/compact` ran the
+stock engine at 0.16 / 65536 with no fallback chain, and pruning was skipped.
+Installing the plugin and then picking the standard preset looked like the policy
+did not apply.
+
+The bundle now ships a `compaction-control-presets` row. At every start it finds
+each preset's isolated compaction group and swaps the stock engine row for this
+engine — in memory, through the loader's own entry update, so the preset
+re-registers normally and nothing is persisted or snapshotted. A dsh upgrade that
+changes a preset is picked up on the next start.
+
+Measured on a real host: every settings save re-applies the composition and used
+to hand the presets their stock options back (dismissing the welcome notice was
+enough — the next `/compact` in a new standard session ran the stock engine,
+65536-token summary). The row re-makes its swap inside the loader's
+`loader/patch-context` waterfall before a preset row restarts; if the host-plane
+engine ever meets a preset realm on the stock engine it re-runs the takeover and
+warns. In a standard-preset session after a re-sync: one gate diagnostic per
+step, `FIRED` at the configured threshold, and `/compact` compacted through the
+policy engine (8192-token summary).
+
+The host-plane engine stands down for a realm that runs its own policy engine
+(the preset's `agent/pre-step` still bubbles to it), so one engine acts per step
+and the overflow retry budget is not doubled. Opt out with
+`- id: compaction-control-presets / disabled: true`.
+
+### Added — the card and the badge say which presets were taken over
+
+The engine's runtime report gains `presets` (and `preset`, for a realm mount);
+the settings card and the badge popover show "Preset takeover: standard, minimal,
+…" or "no agent presets". `/compact` logs `manual request … preset=<id>` naming
+the engine that took it, and an engine logs `engine down` when its realm is
+disposed — a session silently falling back to the stock engine used to leave no
+trace.
+
 ## [0.5.17] - 2026-11-30
 
 ### Fixed — the engine is read the companion service with `ctx.get`, not `ctx.inject`
