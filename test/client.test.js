@@ -1359,3 +1359,26 @@ test('the card and the popover name the presets the takeover row rewrote, and st
 	const panel = text(badge.renderComponent(badge.badge.component, badge.props));
 	assert.match(panel, /presetsLabel[\s\S]*standard, minimal/, 'the popover carries the same line');
 });
+
+test('the engine line reports a token-budget policy in tokens, not as a bare source name', async () => {
+	// 2026-12-01, real host: a `thresholdTokens: 12000` policy produced the line
+	// "Applied by the engine: cordis.patch.yml" — the formatter only knew ratios,
+	// so a report with numbers in it read as a report with none.
+	const ready = await bootCard();
+	ready.props.useEngineRuntime = () => ({
+		status: 'ready',
+		value: { thresholdTokens: 12000, retainTokens: 1000, auto: true, source: 'cordis.patch.yml', fiber: 'root' },
+	});
+	let tree = ready.renderComponent(ready.entry.component, ready.props);
+	assert.match(text(tree), /engineLabel: 12K · 1K · cordis\.patch\.yml/);
+	// Both units present (ratio inherited from the bundle, token override saved):
+	// the resolver applies the tokens, so the line names the tokens.
+	const both = await bootCard();
+	both.props.useEngineRuntime = () => ({
+		status: 'ready',
+		value: { threshold: 0.8, thresholdTokens: 9000, retainTokens: 1000, auto: true, source: 'cordis.patch.yml', fiber: 'root' },
+	});
+	tree = both.renderComponent(both.entry.component, both.props);
+	assert.match(text(tree), /engineLabel: 9K · 1K · cordis\.patch\.yml/);
+	assert.doesNotMatch(text(tree), /80%/, '★ the ratio is the number the engine is not applying');
+});

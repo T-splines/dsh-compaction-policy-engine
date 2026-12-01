@@ -101,7 +101,7 @@ test('takeOverPresets rewrites only the presets that need it, once', async () =>
 	const loader = fakeLoader({ 'preset-standard': standardPreset(), 'preset-minimal': [{ id: 'persona', name: '@deepseek-ai/dsh-persona' }], 'preset-custom': already });
 	const lines = [];
 	const report = await takeOverPresets(loader, { log: (line) => lines.push(line), settleMs: 50 });
-	assert.deepEqual(report.takenOver, ['preset-standard']);
+	assert.deepEqual(report.takenOver, ['standard'], 'the registry preset id, not the loader row id');
 	assert.deepEqual(report.presets, [
 		{ id: 'preset-standard', status: 'taken-over' },
 		{ id: 'preset-minimal', status: 'no-compaction-group' },
@@ -132,7 +132,7 @@ test('a host tree that never settles does not keep the presets on the stock engi
 	loader.await = () => new Promise(() => {});
 	const lines = [];
 	const report = await takeOverPresets(loader, { log: (line) => lines.push(line), settleMs: 20 });
-	assert.deepEqual(report.takenOver, ['preset-standard']);
+	assert.deepEqual(report.takenOver, ['standard'], 'the registry preset id, not the loader row id');
 	assert.ok(lines.some((line) => /did not settle/.test(line)), lines.join('\n'));
 });
 
@@ -147,7 +147,7 @@ test('the row publishes its outcome and applies the takeover once mounted', asyn
 		await new Promise((resolve) => setTimeout(resolve, 5));
 	}
 	assert.equal(state.status, 'done');
-	assert.deepEqual(state.takenOver, ['preset-standard']);
+	assert.deepEqual(state.takenOver, ['standard']);
 	assert.equal(loader.updates.length, 1);
 });
 
@@ -204,6 +204,6 @@ test('reapply() re-runs the takeover on demand and stays idempotent', async () =
 	const entry = Object.fromEntries([...loader.entries()].map((e) => [e.options.id, e]))['preset-standard'];
 	entry.options.config.plugins = standardPreset();
 	const report = await ctx.get('compactionControlPresets').reapply();
-	assert.deepEqual(report.takenOver, ['preset-standard']);
+	assert.deepEqual(report.takenOver, ['standard'], 'the registry preset id, not the loader row id');
 	assert.equal(loader.updates.length, 2, '★ taken over again');
 });

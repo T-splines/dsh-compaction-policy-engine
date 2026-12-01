@@ -72,6 +72,12 @@ test('the runtime report names the presets the takeover row rewrote', () => {
 	ctx.provide(PRESETS_SERVICE, { status: 'done', presets: [{ id: 'preset-standard', status: 'taken-over' }], takenOver: ['standard'] });
 	engine.reloadPolicy();
 	assert.deepEqual(runtime.get().presets, ['standard']);
+	// The takeover row finishes after the engine is up: its report must reach the
+	// runtime cell without a session step happening first.
+	const state = ctx.get(PRESETS_SERVICE);
+	state.takenOver = ['standard', 'minimal'];
+	ctx.root.emit('compaction-control/presets', state);
+	assert.deepEqual(runtime.get().presets, ['standard', 'minimal'], '★ re-published on the takeover event');
 });
 
 test('a preset realm found on the stock engine triggers one re-apply of the takeover', async () => {
