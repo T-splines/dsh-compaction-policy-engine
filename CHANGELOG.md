@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.19] - 2026-12-02
+
+### Fixed — error and warning text finally turns red (web)
+
+The shared config-card kit styled `.ccError`, `.ccInputInvalid`, `.cccEngineErr` and
+`.ccbWarn` with `var(--dsw-alias-label-error)`. That token does not exist in the
+host theme: checked against every token DSH 0.2.2 exposes in both the light and dark
+themes (440 tokens), there is no `label-error` alias. An unknown `var()` makes the
+whole declaration invalid at computed-value time, so every one of these rules fell
+back to the inherited text colour — an engine marked `missing`, a provider override
+that fails validation, and the gap warning all read as ordinary text.
+
+All four rules now use `--dsw-alias-state-error-primary`, the alias the host itself
+uses for error text. Verified on an isolated dsh 0.2.2-rc.5 host with the plugin
+linked: in zh-CN light, zh-CN dark and en-US dark the card renders with no console
+errors and no overflow, and `.ccError` / `.ccbWarn` / `.cccEngineErr` compute to
+`rgb(236, 19, 19)` (light) and `rgb(242, 90, 90)` (dark) instead of the body colour.
+Same fix as dsh-llm-resilience 0.6.2.
+
 ## [0.5.18] - 2026-12-01
 
 ### Added — every agent preset runs the policy engine, `/compact` included
