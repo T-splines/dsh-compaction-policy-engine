@@ -39,3 +39,4 @@
       `presets: standard taken-over`；标准会话里 `/compact` 由策略引擎处理（日志 FIRED/手动行带
       threshold=策略值、fallback 链），自动压缩每步只有一条 `[compact-debug]`。
 - [x] e2e（headless）两场景不受影响（headless 无预设 → no-presets）。
+- [x] 热生效在真实宿主里量过：卡片改 12000→9000、保存，同进程下一步门限即 9000tok，realm 引擎重注册也带新值。
