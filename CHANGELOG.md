@@ -37,6 +37,18 @@ The host-plane engine stands down for a realm that runs its own policy engine
 and the overflow retry budget is not doubled. Opt out with
 `- id: compaction-control-presets / disabled: true`.
 
+### Changed — tests run against the libraries the host actually ships
+
+The suite imported `@deepseek-ai/cordis` and `@deepseek-ai/dsh-compaction`
+without declaring them; it worked only because npm hoists a peer's transitive
+dependencies (under pnpm's isolated layout nine test files failed to import),
+and npm resolved the prerelease peer range to `dsh-compaction-basic` 0.2.1-rc.5
+while dsh 0.2.2-rc.5 ships 0.2.2-rc.5 — CI was testing against an older host
+library than production runs. Both are now pinned devDependencies matching the
+dsh 0.2.2-rc.5 install tree (cordis 4.1.0, schemastery 3.19.0, cosmokit 1.9.0).
+Verified on macOS (node 26), Windows 11 with the desktop runtime (node 24,
+pnpm) and in CI: 239/239, 0 skipped; headless e2e 2/2.
+
 ### Added — the card and the badge say which presets were taken over
 
 The engine's runtime report gains `presets` (and `preset`, for a realm mount);
