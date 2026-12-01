@@ -124,15 +124,18 @@ The package is a bundle. It mounts:
 
 ### Choose the realm first
 
-`ctx.compaction` is a **per-realm single-slot seam**. The engine must live in the same realm
-the agent resolves `ctx.compaction` from. Mounting it elsewhere creates a second engine; both
-subscribe to the bubbling `agent/pre-step`, and the lower threshold wins — the symptom is
-"compaction became unexpectedly early after installing the plugin".
+`ctx.compaction` is a **per-realm single-slot seam**, and `/compact` (`command-compact`) resolves
+it inside the agent's realm. dsh-web-app's four built-in presets (`cordis`, `minimal`, `ptc`,
+`standard`) each run the stock `compaction-basic` inside an isolated `compaction` group and
+disable the host plane's `command-compact` and `tool-result-pruner`. With the engine on the host
+plane only, a preset session got the policy for *automatic* compaction (the `agent/pre-step`
+event bubbles past the isolation) while `/compact` ran the stock engine at 0.16 / 65536 with no
+fallback chain, and tool-result pruning was skipped.
 
 | profile | where the agent's engine lives | how to mount |
 |:--|:--|:--|
-| `headless` | the host plane (no agent preset) | the profile's `cordis.patch.yml`, overriding the bundle's engine row |
-| `web` | the **agent preset** (`dsh-web-app` disables the host-plane `compaction-basic`) | a preset declaration override; this repo ships an example bundle |
+| `headless` | the host plane (no agent preset) | nothing; the bundle takes over |
+| `web` / `desktop` | the **preset realm** | nothing; the bundle's `compaction-control-presets` row takes every preset over at each start (below) |
 
 #### Headless (host plane)
 
@@ -155,28 +158,38 @@ The bundle already inserts `compaction-control` (disabled). Override that row; d
 The loader key is **`disabled`**, not `disable`; the typo is silently dropped by the static
 config and looks like "I disabled it, but it is still enabled".
 
-#### Web (agent preset)
+#### Web / desktop (preset realm): taken over at start
 
-DSH 0.2.2 presets are `@deepseek-ai/dsh-agent-preset` declarations carried by bundle
-patches. The legacy `$DSH_HOME/.agent-presets/<id>/agent.cordis.yml` directory is no longer
-read. The web agent realm isolates `ctx.compaction`, so a host-plane engine is not seen by
-the agent.
+The bundle's `compaction-control-presets` row (`lib/presets.js`) waits for the host tree to
+settle, walks every `@deepseek-ai/dsh-agent-preset` row in the loader, finds the group with
+`isolate.compaction: true`, and replaces the row named `@deepseek-ai/dsh-compaction-basic` with
+`compaction-control` (this package's `./engine`, told its preset through `config.preset`). The
+rewrite goes through the loader entry's own `update()`, so `AgentPreset` re-registers the
+preset with a normal lifecycle and the registry, the mounted tree and the config editor agree
+on one definition.
 
-This repo ships an example bundle that overrides the shipped `preset-standard` and replaces
-`compaction-basic` inside its `compaction` group with `compaction-control` (keeping
-`command-compact` and `tool-result-pruner`):
-
-```bash
-dsh plugin --profile web add "$PWD"
-dsh plugin --profile web add "$PWD/examples/standard-with-policy"
-```
-
-Restart the web app and open a new session. The example is a snapshot of the standard preset
-from DSH 0.2.2. If you have customized the standard preset, merge the `compaction` group into
-your own preset declaration instead of installing the example blindly (Creator mode can
-author that override). The file is
-[`examples/standard-with-policy/cordis.patch.yml`](examples/standard-with-policy/cordis.patch.yml);
-its header says the same.
+- **Nothing persisted, no snapshot.** Every start derives from the *installed* presets, so a dsh
+  upgrade that changes them is picked up next time. One log line per preset:
+  `presets: preset-standard taken-over (compaction-basic → compaction-control)`.
+- **A composition re-sync cannot undo it.** Every settings save makes the include row re-apply
+  bundles + patch file, which used to hand every preset its stock options again (measured
+  2026-12-01: dismissing the welcome notice put all four presets back on the stock engine, and
+  the next `/compact` in a new standard session ran it). The row hooks the loader's
+  `loader/patch-context` waterfall and re-makes the swap before the preset row restarts; if the
+  host-plane engine ever meets a preset realm on the stock engine anyway, it re-runs the
+  takeover and warns.
+- **One engine acts per step.** The host-plane copy still hears the preset's `agent/pre-step`
+  (events bubble past isolation); it stands down when the agent's realm already runs a policy
+  engine, so nothing is measured twice and the overflow retry budget is not doubled.
+- **Visible.** The settings card and the badge popover carry a "Preset takeover: standard,
+  minimal, …" line ("no agent presets" on headless), and every `/compact` logs
+  `manual request … preset=standard`, naming the engine that took it.
+- **Opt out** with `- id: compaction-control-presets / disabled: true` in the profile patch.
+- Your own presets are covered too, as long as their compaction group isolates `compaction`
+  and runs the stock engine; a `config` on the stock row is not carried over (the policy
+  document governs) and is named in the log. To take a preset over by hand, or with another
+  engine, override its declaration — [`examples/standard-with-policy`](examples/standard-with-policy/cordis.patch.yml)
+  shows that form; the takeover row skips a preset that already runs `compaction-control`.
 
 Two silent failure modes are easy to create:
 

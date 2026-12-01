@@ -1,0 +1,41 @@
+# plan — 预设接管（标准模式下策略对 `/compact` 也生效）
+
+> 2026-12-01。背景：web/desktop 的四个内置预设（cordis / minimal / ptc / standard）各自声明
+> `isolate: { compaction: true }` 的 compaction 组，里面是原版 `compaction-basic`；
+> web-app 补丁又停用了宿主平面的 `command-compact` 与 `tool-result-pruner`。
+> 结果：预设会话里自动压缩走宿主平面策略引擎（`agent/pre-step` 冒泡），`/compact` 却走
+> realm 里的原版引擎（0.16 / 65536、无回退链），且宿主平面没有剪枝器 → 剪枝被跳过。
+
+## 方案：启动时就地替换预设组里的引擎行（不落盘、不快照）
+
+- 注册表对重复 id 抛错、定义不可变、没有"改定义"API；按 id 覆盖 `preset-*` 行只能整体替换
+  `config.plugins`（快照，上游一改就漂移）——所以不走声明式覆盖。
+- 新增宿主平面行 `compaction-control-presets`（`lib/presets.js`）：等 profile 树稳定后，遍历
+  loader 里所有 `@deepseek-ai/dsh-agent-preset` 行，递归找 `isolate.compaction === true` 的组，
+  把 `name === '@deepseek-ai/dsh-compaction-basic'` 的子行换成
+  `{ id: compaction-control, name: '@magic6/dsh-compaction-policy-engine/engine' }`，
+  经 `entry.update({ config })` 走 loader 自己的更新路径 → `AgentPreset` 没有
+  `internal/update` 钩子 → `fiber.restart()` → 注销旧修订、注册新修订。
+  注册表 / 挂载树 / 配置编辑器三者一致；每次启动按**已安装**的预设重新推导。
+- **重新同步冲不掉（实现中发现）**：任何设置保存都会让 include 行用 bundle + patch 文件重新合成并更新
+  每个条目（journal 先回放、文件落盘后被 reconcile 清掉），一次性内存改动必被打回原版。接管行在 root 上
+  监听 loader 的 `loader/patch-context` waterfall，在预设行重启前重做替换；宿主平面引擎若仍遇到跑原版
+  的预设 realm，触发 `reapply()` 并告警一次。
+- 退出方式：profile patch 里 `- id: compaction-control-presets / disabled: true`。
+- 已是本引擎（用户装了 examples/standard-with-policy）→ 跳过；没有 compaction 组 → 跳过；
+  原版行带 `config` → 不搬运（策略文档为准）但打一行说明。
+- 引擎侧：宿主平面实例在 `compactIfNeeded` / `compactPressure` 里检测
+  `agent.ctx.get('compaction')` 是否为 realm 内的策略引擎（`Symbol.for` 品牌标记，跨模块副本安全），
+  是则让路（返回 null）——同一步只有一个引擎行动，溢出重试次数不被翻倍。
+- runtime 单元格新增 `presets: string[]`（已接管的预设 id），卡片与弹层显示"预设接管"。
+
+## 验收
+
+- [x] 单元：`takeOverPlugins` 对 rc.5 四种预设形状（standard 带 pruner、minimal 不带）、已接管、
+      无组、原版带 config；`takeOverPresets` 用假 loader 验证 update 只发生在需要时、二次运行幂等。
+- [x] 单元：让路守卫（realm 内是本引擎 → 宿主平面实例 `compactIfNeeded` 返回 null 且不量上下文）。
+- [x] 单元：runtime `presets` 字段；客户端"预设接管"行。
+- [x] 真实宿主（隔离 `dsh web`，临时 DSH_HOME，工作树插件；**并做一次设置保存（点掉预览版说明）后再测**）：日志出现
+      `presets: standard taken-over`；标准会话里 `/compact` 由策略引擎处理（日志 FIRED/手动行带
+      threshold=策略值、fallback 链），自动压缩每步只有一条 `[compact-debug]`。
+- [x] e2e（headless）两场景不受影响（headless 无预设 → no-presets）。

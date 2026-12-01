@@ -4,6 +4,35 @@
 
 ---
 
+## [2026-12-01] 预设接管：dsh 的"文件是唯一真相"会把内存里的组合改动冲掉——要在 loader 的重同步钩子里重做
+
+**问题**：标准模式（agent preset）下 `/compact` 走 realm 里的原版引擎，无视策略。注册表对重复 id 抛错、
+定义不可变、patch 语言只能按 id 整体覆盖 `config`（快照会随上游漂移）。于是改为运行时改 loader 条目：
+把预设 compaction 组里的 `compaction-basic` 换成策略引擎行，`entry.update()` 让 `AgentPreset` 正常重注册。
+第一次真实宿主验证通过；但几分钟后新建的标准会话 `/compact` 又是原版（指纹 maxTokens 65536 vs 8192）。
+
+**根因**：任何设置保存（哪怕只是点掉"预览版说明"→ `ui-settings-general` 落盘）都会让 include 行
+`_scheduleApply()` → `root.update(tree)` 用 **bundle + patch 文件重新合成的树** 更新每个条目。第一次
+重新应用时 include 的 journal 还会回放我们的改动；文件落盘后 `reconcile` 以文件为准，不在文件里的条目
+（`preset-*` 来自 bundle patch）的 journal 记录被删 → 下一次重新应用就是原版。内存改动在 dsh 里没有
+持久性，这是设计而非 bug。
+
+**解决**：接管行在 **root** 上监听 `loader/patch-context`（`Entry._patchContext` 内、`fiber.update` 之前的
+waterfall，目前无人监听），对预设行在重启前重做替换。两处坑：
+- loader 的 `this.context` 不是我们这一行的后代，监听必须挂在 `ctx.root` 上（事件只向上传播）；
+- 钩子要跟我们的 fiber 绑定生命周期（`ctx.effect` 返回 dispose），否则行重载后泄漏重复监听。
+兜底：宿主平面引擎每步检查 agent 的 realm，若仍是原版（无品牌标记）就调 `reapply()` 并告警一次。
+
+**顺带踩到的三个坑**：
+- `ctx.get()` 返回 cordis 的 traceable **代理**，`engine !== this` 对同一实例也成立——身份比较要用实例上的
+  token（代理会转发普通属性读取），品牌用 `Symbol.for` 放在 `constructor` 上以跨模块副本。
+- `dsh plugin add <本地路径>` 装的是**符号链接**（`link:`）：改"安装副本"等于改仓库源码，调试行要记得清。
+- profile 组合顶层 `loader.store` 只有一条 `cordis:include`，其余条目都在子树里——遍历要用 `loader.entries()`。
+- 判断"哪个引擎压缩的"看会话里 `compaction/summary` 的 `maxTokens`：策略引擎 8192，原版 65536。
+
+**教训**：在 dsh 里改组合，先问"下一次 include 重新应用时它还在吗"；不在，就挂到重新应用的路径上，而不是
+指望一次性的运行时改动。验证必须在**真实宿主、做过一次设置保存之后**再做一遍。
+
 ## [2026-11-30] 配置从未送达引擎：对着一个不存在的 API 写了半年的死代码，测试脚手架还替它伪造了实现
 
 **问题**：Win11 桌面版上自动压缩一直按 0.8 基线跑，设置卡片却显示 42%，持续六天

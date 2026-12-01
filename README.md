@@ -127,15 +127,17 @@ super(ctx, "compaction")   // 第二个 -> 'service "compaction" has been regist
 
 ### 先确定挂载平面
 
-`ctx.compaction` 是**按 realm 解析的单槽服务**。`isolate: compaction: true` 让每个 preset realm
-各有一份，所以 preset 宿主里会同时存在「宿主平面一个 + preset 内一个」——两个 context，不冲突。
-宿主平面的引擎服务 `headless` 与解析到宿主平面的 agent；想让策略进到某个 preset 内部，
-替换它自己的 `compaction` 组（见下）。
+`ctx.compaction` 是**按 realm 解析的单槽服务**。`isolate: compaction: true` 让每个预设 realm
+各有一份：预设会话里同时存在「宿主平面一个 + 预设内一个」，而 `/compact`（`command-compact`）
+只认 realm 里的那一个。dsh-web-app 的四个内置预设（cordis / minimal / ptc / standard）都在隔离的
+compaction 组里放原版 `compaction-basic`，并把宿主平面的 `command-compact` 与
+`tool-result-pruner` 停掉——所以只把引擎挂在宿主平面时，预设会话的**自动**压缩走策略
+（`agent/pre-step` 冒泡），`/compact` 却走原版引擎（0.16 / 65536、无回退链），剪枝也被跳过。
 
 | profile | agent 的压缩引擎属于谁 | 需要做什么 |
 |:--|:--|:--|
-| `headless` | 宿主平面（没有 preset） | 无。bundle 已接管 |
-| `web` / `desktop` | **agent preset**（宿主平面的 `compaction-basic` 由 `dsh-web-app` 停用） | 宿主平面已接管；要让 preset 内部也用策略，需覆盖 preset 声明 |
+| `headless` | 宿主平面（没有预设） | 无。bundle 已接管 |
+| `web` / `desktop` | **预设 realm** | 无。bundle 的 `compaction-control-presets` 行每次启动接管所有预设（见下） |
 
 #### headless（宿主平面）
 
@@ -153,25 +155,31 @@ super(ctx, "compaction")   // 第二个 -> 'service "compaction" has been regist
 loader 认的键是 **`disabled`**，不是 `disable`；写错不会报错，会被静态配置静默丢掉
 （看起来停用了，其实还启用）。
 
-#### web（agent preset）
+#### web / desktop（预设 realm）：启动时接管
 
-DSH 0.2.2 的 preset 是 bundle patch 里的 `@deepseek-ai/dsh-agent-preset` 声明。旧目录
-`$DSH_HOME/.agent-presets/<id>/agent.cordis.yml` 已经不再被读取。web 的 agent realm 隔离了
-`ctx.compaction`，宿主平面的引擎它看不到。
+bundle 里的 `compaction-control-presets` 行（`lib/presets.js`）等宿主树稳定后，遍历 loader 里所有
+`@deepseek-ai/dsh-agent-preset` 行，找到 `isolate.compaction: true` 的组，把其中
+`name: '@deepseek-ai/dsh-compaction-basic'` 的那一行换成 `compaction-control`（本包的 `./engine`，
+`config.preset` 记下所属预设），再经 loader 自己的 `entry.update()` 走 `AgentPreset` 的正常
+重注册——注册表、挂载树、配置编辑器看到的是同一份定义。
 
-本仓库带一个示例 bundle：覆盖 `preset-standard`，把 `compaction` 组里的 `compaction-basic`
-换成 `compaction-control`，并保留 `command-compact` 与 `tool-result-pruner`：
-
-```bash
-dsh plugin --profile web add "$PWD"
-dsh plugin --profile web add "$PWD/examples/standard-with-policy"
-```
-
-重启 web app，新开会话验证。示例是 DSH 0.2.2 标准 preset 的快照；如果你改过标准 preset，请把
-`compaction` 组的手动合并进你自己的 preset 声明，而不是盲目安装示例（Creator 模式可以代写
-这个覆盖）。文件在
-[`examples/standard-with-policy/cordis.patch.yml`](examples/standard-with-policy/cordis.patch.yml)，
-头部也写了同样的提醒。
+- **不落盘、不快照。** 每次启动都按**已安装**的预设重新推导；dsh 升级改了预设，下一次启动自动
+  跟上。日志一行一个预设：`presets: preset-standard taken-over (compaction-basic → compaction-control)`。
+- **重新同步冲不掉。** 任何设置保存都会让 include 行重新应用整份组合（bundle + patch 文件），
+  内存里的改动本来会被原版声明覆盖（2026-12-01 实测：点掉"预览版说明"就把四个预设全部打回
+  原版，之后新建的标准会话 `/compact` 走了原版引擎）。接管行挂在 loader 的
+  `loader/patch-context` waterfall 上，在预设行重启前把替换重做一遍；宿主平面引擎若仍遇到跑
+  原版的预设 realm，会再触发一次接管并告警。
+- **同一步只有一个引擎行动。** 预设 realm 里有了自己的策略引擎后，宿主平面那份仍听得见
+  `agent/pre-step`（事件冒泡不受隔离影响）；它检测到 agent 的 realm 已是策略引擎就让路——不
+  重复测量，不把溢出重试次数翻倍。
+- **看得见。** 设置卡片与徽标弹层多一行"预设接管：standard, minimal, …"（headless 显示"无
+  预设"）；每次 `/compact` 在日志里有一行 `manual request … preset=standard`，说明是哪个引擎接的。
+- **退出。** profile patch 里写 `- id: compaction-control-presets / disabled: true`。
+- 自己声明的预设同样适用，只要它的 compaction 组隔离了 `compaction` 并跑原版引擎；组里原版行
+  带的 `config` 不会搬到策略引擎（策略文档为准），日志会点名。想手工接管或换别的引擎，仍可
+  覆盖预设声明，[`examples/standard-with-policy`](examples/standard-with-policy/cordis.patch.yml)
+  是这种写法的样例——接管行遇到已换成 `compaction-control` 的预设会跳过。
 
 两种静默坏组合：
 
