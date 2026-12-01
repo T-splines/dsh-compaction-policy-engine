@@ -66,6 +66,15 @@
     - id: compaction-control
       name: '@magic6/dsh-compaction-policy-engine/engine'
 
+# Preset takeover: dsh-web-app's presets each run the stock engine inside an
+# isolated `compaction` group, so `/compact` there ignored the policy (and the
+# host plane has no pruner). This row swaps that one line in every declared
+# preset, in memory, at every start — see lib/presets.js. Opt out with
+# `- id: compaction-control-presets / disabled: true`.
+- insert:
+    - id: compaction-control-presets
+      name: '@magic6/dsh-compaction-policy-engine/presets'
+
 - insert:
     - id: compaction-control-settings
       name: '@magic6/dsh-compaction-policy-engine'

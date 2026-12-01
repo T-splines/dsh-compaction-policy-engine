@@ -1,12 +1,13 @@
 {
   "name": "@magic6/dsh-compaction-policy-engine",
-  "version": "0.5.17",
+  "version": "0.5.18",
   "description": "Layered, live-reloading context compaction policy for DeepSeek Harness: provider-level rules, field-by-field inheritance, ratio/token units and a settings panel on top of the official engine.",
   "type": "module",
   "main": "lib/companion.js",
   "exports": {
     ".": "./lib/companion.js",
     "./engine": "./lib/engine.js",
+    "./presets": "./lib/presets.js",
     "./policy": "./lib/policy.js",
     "./client-policy": "./lib/client-policy.js",
     "./client": "./lib/client.js"
