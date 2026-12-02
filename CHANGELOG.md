@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `publish.yml` is now the shared release workflow, byte-identical across the three
+  `@magic6/dsh-*` repositories: no literal repository name, and the GitHub Release is
+  gated on "tests + version gate passed and the version is on npm" instead of "npm was
+  published by this run", so the laptop-fallback path also gets its Release.
+
 ## [0.5.19] - 2026-12-02
 
 ### Fixed — error and warning text finally turns red (web)
