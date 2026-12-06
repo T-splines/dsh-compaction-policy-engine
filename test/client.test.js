@@ -1382,3 +1382,81 @@ test('the engine line reports a token-budget policy in tokens, not as a bare sou
 	assert.match(text(tree), /engineLabel: 9K · 1K · cordis\.patch\.yml/);
 	assert.doesNotMatch(text(tree), /80%/, '★ the ratio is the number the engine is not applying');
 });
+
+test('maxTokens and headroomTokens reject invalid input and block saving', async () => {
+	const { entry, props, renderComponent, renderAgain } = await bootCard({
+		policy: { value: { auto: true, default: {} }, user: {} },
+	});
+	let tree = renderComponent(entry.component, props);
+
+	const maxTokensInput = () =>
+		nodesWhere(tree, (node) => node.type === 'input' && node.props['aria-label'] === 'maxTokens')[0];
+	const headroomInput = () =>
+		nodesWhere(tree, (node) => node.type === 'input' && node.props['aria-label'] === 'headroom')[0];
+
+	maxTokensInput().props.onChange({ target: { value: '0' } });
+	tree = renderAgain(entry.component, props);
+	assert.equal(maxTokensInput().props.className, 'ccInput ccInputInvalid');
+	assert.ok(text(tree).includes('maxTokensInvalid'));
+	assert.equal(saveButton(tree).props.disabled, true);
+
+	maxTokensInput().props.onChange({ target: { value: '4096' } });
+	tree = renderAgain(entry.component, props);
+	assert.equal(maxTokensInput().props.className, 'ccInput');
+	assert.equal(saveButton(tree).props.disabled, false);
+
+	headroomInput().props.onChange({ target: { value: '-10' } });
+	tree = renderAgain(entry.component, props);
+	assert.equal(headroomInput().props.className, 'ccInput ccInputInvalid');
+	assert.ok(text(tree).includes('headroomInvalid'));
+	assert.equal(saveButton(tree).props.disabled, true);
+
+	headroomInput().props.onChange({ target: { value: '0' } });
+	tree = renderAgain(entry.component, props);
+	assert.equal(headroomInput().props.className, 'ccInput');
+	assert.equal(saveButton(tree).props.disabled, false);
+});
+
+test('discard button clears staged edits without mutating the document', async () => {
+	const { entry, props, mutations, renderComponent, renderAgain } = await bootCard({
+		policy: { value: { auto: true, default: { threshold: 0.6 } }, user: { default: { threshold: 0.6 } } },
+	});
+	let tree = renderComponent(entry.component, props);
+	inputFor(tree, '0.8').props.onChange({ target: { value: '0.45' } });
+	tree = renderAgain(entry.component, props);
+	assert.equal(inputFor(tree, '0.8').props.value, '0.45');
+	assert.ok(saveButton(tree));
+
+	const discard = nodesWhere(tree, (node) => node.type === 'button' && node.props.children === 'discard')[0];
+	assert.ok(discard, 'discard button appears alongside save while dirty');
+	discard.props.onClick();
+	tree = renderAgain(entry.component, props);
+
+	assert.equal(inputFor(tree, '0.8').props.value, '0.6', 'staged edit is reverted');
+	assert.equal(saveButton(tree), undefined, 'dirty action bar disappears after discard');
+	assert.deepEqual(mutations, [], 'discard must not write to the settings form');
+});
+
+test('the badge compares engine runtime against default policy without false mismatch on provider overrides', async () => {
+	const policy = {
+		value: {
+			auto: true,
+			default: { threshold: 0.6, retain: 0.08 },
+			providers: { 'gateway-b': { threshold: 0.35, retain: 0.08 } },
+		},
+		user: {},
+	};
+	const badge = await renderBadge({
+		clickBadge: true,
+		policy,
+		modelSelection: { lastUsed: { provider: 'gateway-b', model: 'model-x' } },
+		pressure: { pressureTokens: 40_000, contextWindow: 200_000 },
+		eventSource: makeEventSource(),
+	});
+	badge.props.useEngineRuntime = () => ({
+		status: 'ready',
+		value: { threshold: 0.6, retain: 0.08, auto: true, source: 'cordis.patch.yml', fiber: 'root' },
+	});
+	const panel = text(badge.renderComponent(badge.badge.component, badge.props));
+	assert.doesNotMatch(panel, /engineMismatch/, 'a provider override must not trigger a false engine mismatch');
+});
