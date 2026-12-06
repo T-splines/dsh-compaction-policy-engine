@@ -17,4 +17,8 @@ id_ed25519*
 credentials*
 secrets*
 .npmrc
-*.log*.tgz
+*.log
+*.tgz
+.DS_Store
+.ui-trigger
+ui-shots/

@@ -25,6 +25,8 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:e2e": "e2e/run.sh",
+    "test:ui": "node scripts/ui-test.mjs",
+    "test:ui:watch": "node scripts/ui-watch.mjs",
     "prepublishOnly": "npm test"
   },
   "peerDependencies": {
