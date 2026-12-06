@@ -4,6 +4,25 @@
 
 ---
 
+## [2026-12-06] 插件设置页与徽标弹层 UI 事故：全局类名串台 + 宿主主题 token 语义反转 + 全 UI 视觉回归闭环
+
+**问题**：① 模型设置页底部卡片布局怪异——开关、输入框宽度参差不齐、按钮对齐漂移、在暗色模式下主保存按钮白底白字不可读；② 会话顶部 `CompactionBadge` 弹层在浅色主题下整块变深灰黑底、且内容过长时撑爆视口。
+
+**根因**：
+1. **CSS 作用域串台**：与兄弟插件 `dsh-llm-resilience` 共用无命名空间隔离的 `.ccWrap` 类名，且未按本卡片独立前缀（`.ccWrap.cccCard`）收敛样式。
+2. **宿主主题 token 在明/暗模式下语义与直觉相反**：
+   - `--dsw-alias-brand-primary` 在暗色模式下是白色，主按钮文字如果写死白色会彻底隐身，必须改用 `color: var(--dsw-alias-bg-layer-1)` 形成反色；
+   - `--dsw-alias-hovercard-bg` 在浅色模式下是深灰色（供悬浮提示用），用作普通信息弹层（`.ccbPanel`）背景会导致浅色主题黑底灰字，必须改用 `--dsw-alias-bg-layer-1` + `1px` 边框，并限制 `width: 380px; max-height: min(78vh, 640px); overflow-y: auto`。
+3. **之前缺少覆盖全部 UI 槽位与复杂状态的视觉回归闭环**：单测只测数据模型，不测真实宿主主题下的渲染对比度、溢出与多路由回退链展开状态。
+
+**解决**：
+- 重构 `lib/client.js` 设置卡片（`.ccWrap.cccCard` 作用域、34×18 开关、2×2 参数网格、回退链卡片列表、底部 Discard/Save 脏状态栏、`maxTokens`/`headroomTokens` 校验与 `locked` 禁用态）并修复 `.ccbPanel` 浅色对比度与高度上限。
+- 新增 `scripts/ui-shot.mjs`、`scripts/ui-test.mjs`、`scripts/ui-watch.mjs`（`npm run test:ui` / `npm run test:ui:watch`）：基于隔离 `/tmp` profile 启动真实 `dsh web` + Playwright 截取**全部两个 UI 槽位**（`settings.models.footer` 的默认/复杂 3 路由回退链/供应商覆盖校验报错三态 + `conversation.session.header.utilities` 徽标弹层）的暗色与浅色截图，并输出 `ui-shots/report.json`（自动断言 `problems` / `overflow` / `missingTokens` / `console` 全空）。
+
+**教训**：
+- 写 DSH 客户端 UI 时，绝不凭 token 名字猜颜色——必须在真实宿主暗/浅双主题下实测计算色值。
+- 涉及 UI 修改时，开启 `npm run test:ui:watch -- --cells=zh-CN:dark,zh-CN:light` 持续监听改动，确保所有槽位（设置页 + 会话徽标）和复杂配置态都经过真实浏览器截图验收再提交。
+
 ## [2026-12-01] 预设接管：dsh 的"文件是唯一真相"会把内存里的组合改动冲掉——要在 loader 的重同步钩子里重做
 
 **问题**：标准模式（agent preset）下 `/compact` 走 realm 里的原版引擎，无视策略。注册表对重复 id 抛错、
