@@ -4,7 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.20] - 2026-12-06
+
+### 修复（UI 与设置页）
+
+- **重构模型设置页压缩策略卡片（`settings.models.footer`）**：使用 `.ccWrap.cccCard` 独立作用域隔离样式，避免与兄弟插件类名串台；采用 2×2 参数网格、34×18 开关控件、回退链卡片排序列表与底部「放弃/保存」脏状态栏；修复暗色模式下主保存按钮文字对比度（改用 `--dsw-alias-bg-layer-1` 反色）。
+- **补全设置页校验与状态同步**：新增 `maxTokens` / `headroomTokens` 非法输入拦截与 `locked` 禁用态联动；修复 `CompactionBadge` 默认层比对逻辑。
+- **修复会话顶部压缩徽标弹层（`.ccbPanel`）浅色模式黑底问题**：背景由 `--dsw-alias-hovercard-bg`（浅色主题下为深灰）改为 `--dsw-alias-bg-layer-1` 并补齐边框、行分隔线与最大高度滚动上限（`380px` 宽、最高 `min(78vh, 640px)`）。
+
+### 变更与安全加固
+
+- **CI 发布工作流加固（`publish.yml`）**：三仓库（`dsh-compaction-policy-engine` / `dsh-llm-resilience` / `dsh-web-fallback-chain`）保持逐字一致；OIDC token 交换探测成功分支不再打印包含短期凭据的响应正文，仅输出脱敏字段名；GitHub Release 经由 `release_gate` 门控（仅 tag 放行且兼容本机先发 npm）。
+- **新增全 UI 视觉回归测试套件**：新增 `npm run test:ui` 与 `npm run test:ui:watch`，在隔离 profile 上启动真实 `dsh web` + Playwright 覆盖全部 UI 槽位（设置页默认/复杂回退链/校验报错三态 + 会话徽标弹层）的暗/浅双主题截图与零溢出/零缺失 token 断言。
 
 ### 文档
 
@@ -12,13 +23,6 @@ All notable changes to this project are documented here. The format follows
   这一行是 npm 列表页和插件市场卡片上显示的内容，也是用户点进 README **之前**看到的唯一
   一句话——此前它是纯英文，而 README 早已是中文优先，于是中文用户第一眼看到的是英文。
   DSH 插件的主要用户是中文用户，中文是主体，英文只能作为附加。
-
-### Changed
-
-- `publish.yml` is now the shared release workflow, byte-identical across the three
-  `@magic6/dsh-*` repositories: no literal repository name, and the GitHub Release is
-  gated on "tests + version gate passed and the version is on npm" instead of "npm was
-  published by this run", so the laptop-fallback path also gets its Release.
 
 ## [0.5.19] - 2026-12-02
 
