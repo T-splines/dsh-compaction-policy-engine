@@ -234,3 +234,23 @@ test('watchPatchFile stays quiet when a candidate exists but carries no entry', 
 	stop();
 	assert.equal(missing, 0);
 });
+
+test('the parser decodes inline empty collections [] and {} instead of strings', () => {
+	// YAML serializers frequently emit `models: []` or `providers: {}`; decoding
+	// them as the literal strings "[]" / "{}" caused `resolveConfig` to reject the
+	// entire patch document.
+	const parsed = parseSettingsDocument(
+		[
+			'compaction-control:',
+			'  default:',
+			'    threshold: 0.42',
+			'    summarizationFallback: []',
+			'  providers: {}',
+			'  models: [ ]',
+			'',
+		].join('\n'),
+	);
+	assert.deepEqual(parsed['compaction-control'].default.summarizationFallback, []);
+	assert.deepEqual(parsed['compaction-control'].providers, {});
+	assert.deepEqual(parsed['compaction-control'].models, []);
+});

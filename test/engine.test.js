@@ -812,3 +812,49 @@ test('with no DSH_HOME or HOME in the environment the engine still reads the pat
 		engine?._settingsFileWatcher?.();
 	}
 });
+
+test('concurrent compactIfNeeded calls for different targets do not cross-contaminate config', async () => {
+	const ctx = new Context();
+	ctx.provide('llm', {
+		resolveModelInfo: async () => ({ context: { contextWindow: 1_000_000 } }),
+	});
+	const engine = new CompactionControlEngine(ctx, {
+		default: { threshold: 0.8, retain: 0.1 },
+		providers: {
+			'provider-a': { threshold: 0.3, retain: 0.05 },
+			'provider-b': { threshold: 0.7, retain: 0.2 },
+		},
+	});
+	const BaseProto = Object.getPrototypeOf(CompactionControlEngine.prototype);
+	const original = BaseProto.compactIfNeeded;
+	const observed = {};
+	let releaseA;
+	const aEntered = new Promise((resolve) => {
+		BaseProto.compactIfNeeded = async function (agent) {
+			const provider = agent.session.requestHeader().config.provider;
+			if (provider === 'provider-a') {
+				resolve();
+				await new Promise((r) => { releaseA = r; });
+			}
+			observed[provider] = {
+				thresholdRatio: this.config.thresholdRatio,
+				retainRatio: this.config.retainRatio,
+			};
+			return null;
+		};
+	});
+	try {
+		const pA = engine.compactIfNeeded(fakeAgent('provider-a', 'model-a'), 'pressure', undefined);
+		await aEntered;
+		const pB = engine.compactIfNeeded(fakeAgent('provider-b', 'model-b'), 'pressure', undefined);
+		await pB;
+		releaseA();
+		await pA;
+		assert.deepEqual(observed['provider-a'], { thresholdRatio: 0.3, retainRatio: 0.05 });
+		assert.deepEqual(observed['provider-b'], { thresholdRatio: 0.7, retainRatio: 0.2 });
+	} finally {
+		BaseProto.compactIfNeeded = original;
+		engine._patchFileWatcher?.();
+		engine._settingsFileWatcher?.();
+	}
+});

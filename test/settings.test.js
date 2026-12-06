@@ -238,3 +238,39 @@ test('identifiers and the runtime schema', () => {
 	assert.equal(resolved.source, 'companion');
 	assert.doesNotThrow(() => runtimeSchema({}));
 });
+
+test('reloadPolicy preserves settings.yaml across subsequent reloads and lets newer livePolicy or patch edits win', async () => {
+	const document = { value: { default: { threshold: 0.5, retain: 0.1 } } };
+	const engine = await engineWith(document);
+	try {
+		// Simulate settings.yaml carrying a provider override alongside a patch entry.
+		engine._fileSection = { providers: { 'provider-s': { threshold: 0.35, retain: 0.05 } } };
+		engine._fileSectionOrigin = 'settings.yaml';
+		engine._patchEntry = { default: { threshold: 0.42, retain: 0.08 } };
+		engine._patchEpoch = ++engine._policyEpoch;
+		engine.reloadPolicy();
+		assert.equal(engine.controlConfig.default.threshold, 0.42, 'a newer patch edit overrides an untouched livePolicy');
+		assert.equal(engine.controlConfig.providers['provider-s']?.threshold, 0.35, 'settings.yaml layer is applied on first reload');
+		assert.equal(engine._fileOrigin, 'cordis.patch.yml');
+
+		// Second reload without changing _fileSectionOrigin must NOT drop settings.yaml.
+		engine.reloadPolicy();
+		assert.equal(engine.controlConfig.providers['provider-s']?.threshold, 0.35, 'settings.yaml layer survives subsequent reloads');
+
+		// A fresh UI save updates livePolicy and must win over the older _patchEntry.
+		document.value = { default: { threshold: 0.6, retain: 0.12 } };
+		engine.policyFor({ provider: 'fallback', model: 'auto' }, 1_000_000);
+		assert.equal(engine.controlConfig.default.threshold, 0.6, 'fresh livePolicy save is not clobbered by stale _patchEntry');
+		assert.equal(engine.controlConfig.providers['provider-s']?.threshold, 0.35, 'settings.yaml layer still preserved after UI save');
+		assert.equal(engine._fileOrigin, 'companion');
+
+		// A later direct edit to cordis.patch.yml advances _patchEpoch and overrides again.
+		engine._patchEntry = { default: { threshold: 0.45, retain: 0.09 } };
+		engine._patchEpoch = ++engine._policyEpoch;
+		engine.reloadPolicy();
+		assert.equal(engine.controlConfig.default.threshold, 0.45, 'a newer direct patch edit wins over untouched livePolicy');
+		assert.equal(engine._fileOrigin, 'cordis.patch.yml');
+	} finally {
+		dispose(engine);
+	}
+});

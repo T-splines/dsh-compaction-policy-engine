@@ -281,3 +281,72 @@ test('the summarization seam survives being entered through the context service 
 	assert.equal(engine.ctx.llm, llmBefore, 'the live llm is never replaced');
 	assert.equal(typeof seen.stream, 'function', 'the forwarder exposes the parent stream interface');
 });
+
+test('compactNow with retention awaits compactNowWithRetention and retries once on a closing maintenance gate', async () => {
+	const { engine } = makeEngine({ default: { retain: 0.02 }, __nodeCount: 100 });
+	const agent = manualAgent();
+	let idleWaits = 0;
+	agent.whenIdle = async () => {
+		idleWaits += 1;
+	};
+	await primeGate(engine, agent);
+
+	const original = BasicCompactionEngine.prototype.compactNow;
+	let calls = 0;
+	BasicCompactionEngine.prototype.compactNow = async function () {
+		calls += 1;
+		if (calls === 1) {
+			const error = new Error('busy');
+			error.code = 'busy';
+			error.cause = new Error('agent already has active work');
+			throw error;
+		}
+		return { ok: true };
+	};
+	try {
+		const result = await engine.compactNow(agent, new AbortController().signal, 'cmd-retry');
+		assert.deepEqual(result, { ok: true });
+		assert.equal(calls, 2, 'closing maintenance gate was retried once');
+		assert.equal(idleWaits, 1, 'waited for agent idle before retrying');
+	} finally {
+		BasicCompactionEngine.prototype.compactNow = original;
+	}
+});
+
+test('compactNowWithRetention returns null directly when the conversation fits within retainTokens', async () => {
+	// 5 nodes × 1000 tokens = 5000 tokens, far smaller than retainTokens (~18689).
+	const { engine } = makeEngine({ default: { retain: 0.02 }, __nodeCount: 5 });
+	const agent = manualAgent();
+	await primeGate(engine, agent);
+
+	const original = BasicCompactionEngine.prototype.compactNow;
+	let parentCalled = false;
+	BasicCompactionEngine.prototype.compactNow = async function () {
+		parentCalled = true;
+		return { unexpected: true };
+	};
+	try {
+		const result = await engine.compactNow(agent, new AbortController().signal, 'cmd-small');
+		assert.equal(result, null, 'returns null when nothing exceeds the retention budget');
+		assert.equal(parentCalled, false, 'does not call super.compactNow (which would compact with retainTokens=0)');
+	} finally {
+		BasicCompactionEngine.prototype.compactNow = original;
+	}
+});
+
+test('retainTokensForManual resolves per-target policy even after another target updated engine.config', async () => {
+	const { engine } = makeEngine({
+		default: { threshold: 0.8, retain: 0.02 },
+		providers: {
+			'provider-a': { threshold: 0.8, retainTokens: 5000 },
+			'provider-b': { threshold: 0.8, retainTokens: 90000 },
+		},
+	});
+	const agentA = manualAgent('provider-a', 'model-a');
+	const agentB = manualAgent('provider-b', 'model-b');
+	engine.applyPolicy({ provider: 'provider-a', model: 'model-a' }, WINDOW);
+	engine.applyPolicy({ provider: 'provider-b', model: 'model-b' }, WINDOW);
+	// Even though agentB ran last and updated `engine.config`, agentA still gets its own 5000-token retention.
+	assert.equal(engine.retainTokensForManual(agentA), 5000);
+	assert.equal(engine.retainTokensForManual(agentB), 90000);
+});
