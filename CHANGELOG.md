@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.21] - 2026-12-06
+
+### 修复（引擎后端 P0 缺陷）
+
+- **手动压缩维护门重试失效（P0-1）**：`compactNow` 调用 `this.compactNowWithRetention(...)` 时补齐 `return await`，确保关闭中的维护门（`isMaintenanceGateError`）能被 `try/catch` 捕获并按预期等待一次后重试。
+- **保留预算覆盖全会话时误压尾巴（P0-2）**：`compactNowWithRetention` 在 `keepFromIdx === undefined` 时直接返回 `null`，不再退回 `super.compactNow`（后者硬编码 `retainTokens = 0`，会把用户要求保留的尾巴全部压掉）。
+- **多会话并发共享 `this.config` 竞态与手动压缩读旧配置（P0-3）**：新增无副作用的 `buildParentConfig()`，在 `compactIfNeeded` 与 `summarize` 中改用单次调用作用域的 `receiver` 持有独立 `config`，防止并发不同模型/供应商互相污染；`retainTokensForManual` 改为按当前 `agent` 目标与缓存窗口直接经 `toBasicConfig(policyFor(...))` 解析，避免读到其他会话留下的 `this.config`。
+- **简易 YAML 解析器误把空集合当字符串（P0-4）**：`lib/settings-file.js` 的 `scalar()` 正确解析行内 `[]` 与 `{}` 为空数组/空对象，避免序列化后的 `models: []`、`providers: {}`、`summarizationFallback: []` 导致 `resolveConfig` 拒绝整份补丁文档。
+- **配置热重载来源覆盖与 1 秒轮询回卷（P0-5）**：将 `_fileSectionOrigin` 与 `_fileOrigin` 分离，修复二次 `reloadPolicy()` 丢失 `settings.yaml` 层的问题；引入单调递增的 `_policyEpoch` / `_liveEpoch` / `_patchEpoch`，确保设置卡片保存的新 `livePolicy` 不被陈旧 `_patchEntry` 覆盖，同时手工直接编辑 `cordis.patch.yml` 仍可立即生效。
+- **回归测试**：新增 6 条后端 P0 回归测试，全量单元测试 248/248 通过。
+
 ## [0.5.20] - 2026-12-06
 
 ### 修复（UI 与设置页）

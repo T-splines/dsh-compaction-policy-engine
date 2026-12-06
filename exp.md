@@ -4,6 +4,17 @@
 
 ---
 
+## [2026-12-06] 后端 P0 审计与修复（v0.5.21）：`return` 漏 `await`、并发共享 `this.config`、`resolvePolicy` 与 `toBasicConfig` 语义差
+
+**问题**：① `compactNow` 带保留预算时漏写 `return await`，导致关闭中维护门（`busy`）逃出 `try/catch` 无法重试；② `keepFromIdx === undefined`（整段对话小于保留预算）时退回 `super.compactNow`，后者硬编码 `retain=0` 直接把尾巴压没；③ 多会话并发 `compactIfNeeded`/`summarize` 共享并原地覆盖 `this.config`，且 `retainTokensForManual` 读了可能被其他会话改写过的 `this.config`；④ 简易 YAML 解析器把行内 `[]`/`{}` 解析成字符串；⑤ `reloadPolicy` 把 `_fileOrigin` 覆盖后二次重载丢弃 `settings.yaml`，且 1s 轮询的 `_patchEntry` 覆盖了刚保存的 `livePolicy`。
+
+**根因与易错点**：
+- `resolvePolicy()` 总是把 `policy.retainTokens` 算成一个数字（`Math.floor(window * retainRatio)`），而 `toBasicConfig(policy)` 只在用户显式声明了绝对 token 预算时才保留 `retainTokens`、比例声明时保留 `retainRatio`（由 `retainTokensForManual` 按 `window - reserved` 的 `messageBudget` 缩放）。因此读 `policy` 必须经由 `toBasicConfig(policy)`，否则比例策略会漏掉 `reserved` 扣减。
+- `reloadPolicy` 里「来源标识」和「有效合并结果来源」是两个概念：必须用独立的 `_fileSectionOrigin` 记住 `watchSettingsFile` 报上来的原始来源，并用单调递增的 `_policyEpoch`（`_liveEpoch` vs `_patchEpoch`）裁决热更新优先级，不能按固定叠放顺序硬盖。
+
+**解决**：
+- 5 项 P0 全部在 `lib/index.js` 和 `lib/settings-file.js` 修复，并补充 6 条针对性回归测试（248/248 全绿）。
+
 ## [2026-12-06] 插件设置页与徽标弹层 UI 事故：全局类名串台 + 宿主主题 token 语义反转 + 全 UI 视觉回归闭环
 
 **问题**：① 模型设置页底部卡片布局怪异——开关、输入框宽度参差不齐、按钮对齐漂移、在暗色模式下主保存按钮白底白字不可读；② 会话顶部 `CompactionBadge` 弹层在浅色主题下整块变深灰黑底、且内容过长时撑爆视口。

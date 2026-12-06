@@ -2,20 +2,21 @@
 
 ## 当前路线图（2026-12-06 更新）
 
-### 阶段 A：v0.5.20（已完成，待发版）
+### 阶段 A：v0.5.20（✅ 已发版并三方验绿）
 - [x] `publish.yml` OIDC 探测安全加固（三仓库逐字同步，不打印 token 正文）
 - [x] 设置页卡片（`settings.models.footer`）重构与校验/徽标修复（`.ccWrap.cccCard` 作用域隔离、暗色主按钮反色、2×2 网格、回退链卡片、脏状态栏、`maxTokens`/`headroomTokens` 校验）
 - [x] 会话徽标弹层（`conversation.session.header.utilities`）浅色对比度与高度上限修复
 - [x] 全 UI 视觉回归闭环（`npm run test:ui` / `npm run test:ui:watch`），覆盖暗/浅双主题与复杂回退链状态
-- [ ] 执行 `release-preflight.sh` 与 `release-ship.sh` 发布 `v0.5.20`
+- [x] 执行 `release-preflight.sh` 与 `release-ship.sh` 发布 `v0.5.20`（npm + GitHub Release 三方验绿）
 
-### 阶段 B：v0.5.21（下一步：后端 P0 缺陷修复）
-- [ ] P0-1：`lib/index.js` `compactNow` 补齐 `return await this.compactNowWithRetention(...)`
-- [ ] P0-2：`lib/index.js` `keepFromIdx === undefined` 时避免退回 `super.compactNow`（`retain = 0`）
-- [ ] P0-3：`lib/index.js` 消除共享可变 `this.config` 并发竞态，并修复 `retainTokensForManual` 读取陈旧 `this.config`
-- [ ] P0-4：`lib/settings-file.js` 修复简易 YAML 解析器把 `[]`/`{}` 当字符串的问题
-- [ ] P0-5：`lib/index.js` 修复 `reloadPolicy` 覆盖 `_fileOrigin`（二次重载丢失 `settings.yaml`）以及 1 秒轮询 `_patchEntry` 覆盖 `livePolicy`
-- [ ] 为上述 5 项补齐回归单测并跑通 `npm test` + `npm run test:e2e`
+### 阶段 B：v0.5.21（✅ 已完成，待发版）
+- [x] P0-1：`lib/index.js` `compactNow` 补齐 `return await this.compactNowWithRetention(...)`
+- [x] P0-2：`lib/index.js` `keepFromIdx === undefined` 时直接返回 `null`，避免退回 `super.compactNow`（`retain = 0`）
+- [x] P0-3：`lib/index.js` 通过 `buildParentConfig()` + 单次调用 `receiver` 消除共享可变 `this.config` 并发竞态，并修复 `retainTokensForManual` 按目标解析（经 `toBasicConfig`）
+- [x] P0-4：`lib/settings-file.js` 修复简易 YAML 解析器把行内 `[]`/`{}` 当字符串的问题
+- [x] P0-5：`lib/index.js` 分离 `_fileSectionOrigin` 与 `_fileOrigin` 并引入 `_policyEpoch`，修复二次重载丢失 `settings.yaml` 及 1 秒轮询 `_patchEntry` 覆盖 `livePolicy`
+- [x] 补齐 6 条回归单测，`npm test` 248/248 全绿
+- [ ] 执行 `release-ship.sh . --yes` 发布 `v0.5.21`
 
 ---
 
