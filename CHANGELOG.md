@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.22] - 2026-12-10
+
+### 优化与新增（使用体验与状态可视化）
+
+- **精简会话右上角弹层（`.ccbPanel`）并改为悬停提示**：移除默认平铺的多行灰色说明，条目名改为悬停气泡提示（`title` + 虚线下划线），仅首屏保留高频核心信息（自动压缩开关、触发阈值、保留最近、当前进度条及最近压缩）；低频/诊断项（摘要模型、备用模型链、摘要上限、可压缩空间、摘要思考、引擎状态、预设接管、策略层）默认收进「更多详情 ▸」折叠区。
+- **弹层内快捷编辑与一键跳转完整配置**：支持在右上角弹层内直接切换「自动压缩」开关，并在全局默认层下直接修改「触发阈值」与「保留最近」（自动折算比例 / token 数并带取消/保存操作条）；头部新增「完整配置 →」按钮，同时注册 `settings.section`（「设置 → 压缩策略」独立页签）、`plugins.bundle.config` 与 `plugins.detail.actions`（「跳到配置」），并兼容保留 `settings.models.footer`。
+- **诚实的引擎挂载状态机与红框告警胶囊**：当引擎尚未挂载或与保存的设置未同步时，右上角胶囊自动切换为红框告警态（`.ccbBadgeAlert`，文案显式标注 `· 未生效` / `· 未同步`），并在弹层与设置卡片顶部以红色提示框说明「重启 DSH 后自动生效」，杜绝界面显示新阈值但实际仍按默认 80% 运行的误导。
+- **动态上下文水位与压缩波浪动效**：胶囊底层增加极轻的进度填充条展示 `已用上下文 / 触发阈值`；达到触发阈值 80% 以上时切换暖琥珀临近提醒；监听会话事件流中的 `compaction/start` 与结束事件，压缩进行中显示柔和波浪扫光动画与脉冲圆点（尊重 `prefers-reduced-motion`）。
+- **更合理的开箱默认参数**：`cordis.patch.yml` 出厂默认全局阈值由 `0.8 / 0.16` 调整为 `0.42 / 0.08`，安装重启后即刻享受更积极的上下文压缩体验。
+- **测试覆盖**：新增红框告警态、压缩中波浪动效、临近触发态、弹层快捷编辑与配置跳转单元测试，同步真实宿主 E2E 与 4 组中英深浅色 UI 视觉回归验证。
+
+### Improved & Added (English Summary)
+
+- **Decluttered header badge popover (`.ccbPanel`) with hover tooltips**: Replaced dense inline gray hints with hover tooltips (`title` + subtle dotted underline), keeping only high-frequency items visible by default (Auto compact switch, Threshold, Retain recent, Progress bar, and Last compaction when present) while tucking secondary/diagnostic rows into a collapsed-by-default **More details ▸** disclosure.
+- **Inline quick-edit & direct settings navigation**: Toggle automatic compaction and edit global default threshold/retain values right inside the popover, or click **Full settings →** to jump directly to the full policy card. Registered dedicated `settings.section`, `plugins.bundle.config`, and `plugins.detail.actions` slots while preserving `settings.models.footer`.
+- **Honest engine-mount state machine & red alert pill**: Turns the header pill into an explicit red alert state (`· Inactive` / `· Out of sync`) with top alert banners in both popover and settings card whenever the engine is not mounted or out of sync until DSH restarts.
+- **Subtle progress fill, approaching-threshold & compacting wave feedback**: Added a subtle progress fill bar inside the pill, an amber approaching state at ≥80% of threshold, and a live wave animation + pulsing dot during active `compaction/start` runs (respecting `prefers-reduced-motion`).
+- **Better out-of-the-box defaults**: Updated `cordis.patch.yml` factory defaults from `0.8 / 0.16` to `0.42 / 0.08`.
+
 ## [0.5.21] - 2026-12-06
 
 ### 修复（引擎后端 P0 缺陷）
