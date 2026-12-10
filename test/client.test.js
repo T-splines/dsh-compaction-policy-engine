@@ -1533,8 +1533,8 @@ test('the badge enters approaching state at >= 80% of compaction threshold', asy
 	const tree = badge.renderComponent(badge.badge.component, badge.props);
 	const btn = nodesWhere(tree, (node) => node.type === 'button' && String(node.props?.className ?? '').includes('ccbBadge'))[0];
 	assert.ok(btn.props.className.includes('ccbBadgeApproaching'), 'approaching state applied');
-	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbFill ccbFillWarn').length === 1, 'amber water progress fill');
-	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbMeniscus').length === 1, 'water meniscus wave rendered');
+	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbFill ccbFillWarn').length === 1, 'amber progress fill');
+	assert.equal(nodesWhere(tree, (node) => node.props?.className === 'ccbMeniscus').length, 0, 'no SVG meniscus seam');
 	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbDot ccbDotBad ccbDotPulse').length === 1, 'pulsing amber dot');
 	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbProgBar ccbProgBarWarn').length === 1, 'amber popover progress bar');
 	assert.match(text(tree), /pApproachingHint/, 'popover notes imminent auto-compaction');
