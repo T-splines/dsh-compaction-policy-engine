@@ -821,21 +821,20 @@ async function renderBadge(options) {
 }
 
 test('the badge names the route that actually wrote the last summary', async () => {
-	// The policy row already says which model *will* be asked. This says which one
-	// *did* the work, and the fallback chain is exactly why the two can differ —
-	// which is also why the route is on the badge face rather than only in the
-	// panel: the compaction marker in the chat belongs to dsh's own renderer, so
-	// this badge is the only place a plugin can answer the question at all.
+	// The pill face stays compact and consistent in width before, during, and after
+	// compaction (never suddenly elongating with a truncated route name), while the
+	// pill title and the popover show the exact route that wrote the last summary.
 	const { badge, props, renderComponent, eventSource } = await renderBadge({
+		clickBadge: true,
 		eventSource: makeEventSource([summaryEntry({ sourceCommandId: 'cmd-c2ca4fdc-1' })]),
 	});
-	const rendered = text(renderComponent(badge.component, props));
+	const tree = renderComponent(badge.component, props);
+	const pill = nodesWhere(tree, (node) => node.type === 'button' && String(node.props?.className ?? '').includes('ccbBadge'))[0];
+	assert.doesNotMatch(text(pill), /gateway-a\/model-b/, 'pill face stays compact without appending model route');
+	assert.match(pill.props.title, /gateway-a\/model-b/, 'pill hover title carries last compaction route');
 
-	assert.match(
-		rendered,
-		/gateway-a\/model-b/,
-		'the route that produced the summary must be on the badge face',
-	);
+	const rendered = text(tree);
+	assert.match(rendered, /gateway-a\/model-b/, 'popover names the route that produced the summary');
 	assert.match(rendered, /lastManual/, 'a /compact is a manual compaction');
 	assert.doesNotMatch(rendered, /lastAuto/, 'and must not also claim to be automatic');
 	// The badge reads the window the host handed it, not a re-fetch of its own.
@@ -847,6 +846,7 @@ test('a compaction the engine triggered itself is labelled automatic', async () 
 	// the record, and an operator reading "automatic" knows the compaction landed
 	// mid-turn rather than because they asked for it.
 	const { badge, props, renderComponent } = await renderBadge({
+		clickBadge: true,
 		eventSource: makeEventSource([summaryEntry({ sourceCommandId: undefined })]),
 	});
 	const rendered = text(renderComponent(badge.component, props));
@@ -856,21 +856,15 @@ test('a compaction the engine triggered itself is labelled automatic', async () 
 });
 
 test('a session with no compaction yet names no route', async () => {
-	// An empty window is the ordinary state of a fresh conversation. The face has
-	// nothing to say and says nothing, and the compact popover omits the empty
-	// last-compaction row until "More details" is expanded.
-	const { badge, props, renderComponent, renderAgain } = await renderBadge({ clickBadge: true, eventSource: makeEventSource() });
-	let tree = renderComponent(badge.component, props);
-	const compact = text(tree);
+	// An empty window is the ordinary state of a fresh conversation. The popover
+	// keeps the last-compaction row in place consistently (showing lastSummaryNone)
+	// so the layout does not jump after the first compaction.
+	const { badge, props, renderComponent } = await renderBadge({ clickBadge: true, eventSource: makeEventSource() });
+	const compact = text(renderComponent(badge.component, props));
 
 	assert.doesNotMatch(compact, /model-b/, 'no record means no route to name');
 	assert.doesNotMatch(compact, /undefined/, 'and certainly not a fabricated one');
-	assert.doesNotMatch(compact, /lastSummaryNone/, 'empty compaction row stays tucked in More details');
-
-	const disclosure = nodesWhere(tree, (node) => node.type === 'button' && node.props?.className === 'ccbDisclosureBtn')[0];
-	disclosure.props.onClick();
-	tree = renderAgain(badge.component, props);
-	assert.match(text(tree), /lastSummaryNone/, 'expanded details state the absence');
+	assert.match(compact, /lastSummaryNone/, 'last-compaction row stays visible consistently before first compaction');
 });
 
 test('a session with no event window leaves the badge on its policy face', async () => {
@@ -890,6 +884,7 @@ test('a compaction that lands while the session is open moves the badge', async 
 	// The host publishes synchronously on every accepted window mutation; this
 	// drives that exact path rather than trusting the initial read.
 	const { badge, props, renderComponent, renderAgain, eventSource, runEffects } = await renderBadge({
+		clickBadge: true,
 		eventSource: makeEventSource(),
 	});
 
@@ -1564,7 +1559,9 @@ test('the popover supports inline quick-edit and one-click jump to full config',
 	const autoSwitch = nodesWhere(tree, (node) => node.type === 'input' && node.props?.type === 'checkbox')[0];
 	assert.equal(autoSwitch, undefined, 'auto switch must not be exposed in quick popover');
 	const tooltips = nodesWhere(tree, (node) => node.props?.role === 'tooltip');
-	assert.ok(tooltips.length >= 2, 'custom hover tooltips render for key labels');
+	assert.ok(tooltips.length >= 2, 'custom hover tooltips render directly on key labels');
+	const tipDots = nodesWhere(tree, (node) => node.props?.className === 'ccbTipDot');
+	assert.equal(tipDots.length, 0, 'no redundant (?) circle icon next to labels');
 
 	// Edit threshold inline and save
 	const thresholdInput = nodesWhere(tree, (node) => node.type === 'input' && node.props?.['aria-label'] === 'pThreshold')[0];
