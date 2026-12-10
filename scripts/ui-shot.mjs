@@ -108,7 +108,7 @@ const report = { url: url.replace(/token=.*/, 'token=…'), width, cells: [], pr
 const t = {
 	'zh-CN': {
 		settings: /^设置/,
-		models: /^模型$/,
+		models: /^压缩策略$/,
 		account: /账号菜单/,
 		light: /^浅色$/,
 		dark: /^深色$/,
@@ -127,7 +127,7 @@ const t = {
 	},
 	'en-US': {
 		settings: /^Settings/,
-		models: /^Models$/,
+		models: /^Compaction policy$/,
 		account: /account/i,
 		light: /^Light$/,
 		dark: /^Dark$/,

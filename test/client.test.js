@@ -435,10 +435,10 @@ function nodesWhere(node, predicate, out = []) {
 	return out;
 }
 
-/** The `settings.models.footer` card, booted with the props the renderer binds. */
+/** The `settings.section` card, booted with the props the renderer binds. */
 async function bootCard(options = {}) {
 	const booted = await bootClient({ ...options, sessionId: options.sessionId ?? 's1' });
-	const entry = booted.registered.find((candidate) => candidate.slot === 'settings.models.footer');
+	const entry = booted.registered.find((candidate) => candidate.slot === 'settings.section');
 	const face = entry.spec.inject();
 	const mutations = [];
 	const props = {
@@ -669,7 +669,6 @@ test('the bundle registers the settings card and the in-session badge', async ()
 		'conversation.session.header.utilities',
 		'plugins.bundle.config',
 		'plugins.detail.actions',
-		'settings.models.footer',
 		'settings.section',
 	]);
 
@@ -1509,7 +1508,8 @@ test('the badge animates while compaction is in progress and clears when it ends
 	let tree = badge.renderComponent(badge.badge.component, badge.props);
 	const btn = () => nodesWhere(tree, (node) => node.type === 'button' && String(node.props?.className ?? '').includes('ccbBadge'))[0];
 	assert.ok(btn().props.className.includes('ccbBadgeCompacting'), 'compacting class applied');
-	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbWave').length === 1, 'wave overlay rendered');
+	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbWave').length === 1, 'ice sheen overlay rendered');
+	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbDotIce').length === 1, 'ice crystal indicator rendered');
 	assert.match(text(btn()), /badgeCompacting/);
 
 	const dispose = badge.runEffects();
@@ -1533,8 +1533,11 @@ test('the badge enters approaching state at >= 80% of compaction threshold', asy
 	const tree = badge.renderComponent(badge.badge.component, badge.props);
 	const btn = nodesWhere(tree, (node) => node.type === 'button' && String(node.props?.className ?? '').includes('ccbBadge'))[0];
 	assert.ok(btn.props.className.includes('ccbBadgeApproaching'), 'approaching state applied');
-	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbFill ccbFillWarn').length === 1, 'amber progress fill');
+	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbFill ccbFillWarn').length === 1, 'amber water progress fill');
+	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbMeniscus').length === 1, 'water meniscus wave rendered');
+	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbDot ccbDotBad ccbDotPulse').length === 1, 'pulsing amber dot');
 	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbProgBar ccbProgBarWarn').length === 1, 'amber popover progress bar');
+	assert.match(text(tree), /pApproachingHint/, 'popover notes imminent auto-compaction');
 });
 
 test('the popover supports inline quick-edit and one-click jump to full config', async () => {
