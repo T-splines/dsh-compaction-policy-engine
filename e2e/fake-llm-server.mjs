@@ -101,10 +101,14 @@ const server = createServer(async (req, res) => {
 		case 'grow': {
 			// 隔离演示模式（play.mjs compaction）：
 			//   第 1 轮：prompt_tokens=26000（约 51% 触发阈值，展示常态进度水位）
-			//   第 2 轮：prompt_tokens=46000（约 88% 触发阈值，进入琥珀临近态）
-			//   第 3 轮：prompt_tokens=60000（超过 128K×0.42=53.8K，触发自动压缩）
-			//   压缩摘要请求（tools=0 且 max_tokens=8192）：延迟 1.5s 返回短摘要并重置轮次，
-			//   让右上角「压缩中…」波浪扫光动画清晰可见。
+			//   第 2 轮：prompt_tokens=45000（约 86% 触发阈值，进入琥珀临近态）
+			//   第 3 轮：prompt_tokens=54000（总计 55.2K > 128K×0.42=53.8K，下一轮触发自动压缩）
+			//   注意两点真实宿主约束：
+			//     1. 宿主发摘要请求时仍携带 tools（复用 KV 缓存），不能用 tools.length===0 判别，
+			//        需按最后一条用户消息含压缩指令或 max_tokens <= 16384 识别。
+			//     2. BasicCompactionEngine 用各节点实际估算 token 从尾向前累加至 retainTokens
+			//        （128K×0.08≈10.2K）来切分可压缩区间，每轮回复正文需足够长，确保第 3 轮后
+			//        有可压缩的早期消息且单次压缩后水位回落到阈值以下。
 			let parsed = {};
 			try {
 				parsed = JSON.parse(body);
@@ -112,7 +116,18 @@ const server = createServer(async (req, res) => {
 				/* ignore */
 			}
 			const maxTokens = parsed.max_tokens ?? parsed.max_completion_tokens;
-			const isSummarization = (parsed.tools ?? []).length === 0 && maxTokens === 8192;
+			const msgs = Array.isArray(parsed.messages) ? parsed.messages : [];
+			const lastMsg = msgs[msgs.length - 1];
+			const lastText =
+				typeof lastMsg?.content === 'string'
+					? lastMsg.content
+					: Array.isArray(lastMsg?.content)
+						? lastMsg.content.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n')
+						: '';
+			const isSummarization =
+				lastText.includes('compaction engine') ||
+				lastText.includes('Condense the conversation ABOVE') ||
+				(typeof maxTokens === 'number' && maxTokens > 0 && maxTokens <= 16384);
 			if (isSummarization) {
 				await new Promise((resolve) => setTimeout(resolve, COMPACT_DELAY_MS));
 				growTurn = 0;
@@ -120,21 +135,21 @@ const server = createServer(async (req, res) => {
 					res,
 					okFrames(`cmpl-${served}`, '已将前序对话压缩为精简摘要，保留近期关键上下文。', {
 						prompt_tokens: 14000,
-						completion_tokens: 320,
-						total_tokens: 14320,
+						completion_tokens: 80,
+						total_tokens: 14080,
 					}),
 				);
 				return;
 			}
 			growTurn += 1;
-			const promptTokens = growTurn === 1 ? 26000 : growTurn === 2 ? 46000 : 60000;
+			const promptTokens = growTurn === 1 ? 26000 : growTurn === 2 ? 45000 : 54000;
 			const completionTokens = 1200;
 			sse(
 				res,
 				okFrames(
 					`cmpl-${served}`,
 					`[模拟第 ${growTurn} 轮 · 上下文 ${Math.round((promptTokens + completionTokens) / 1000)}K] ` +
-						'这是一段用于演示上下文水位上涨与自动压缩触发的模拟长回复。'.repeat(25),
+						'这是一段用于演示上下文水位上涨与自动压缩触发的模拟长回复。'.repeat(750),
 					{
 						prompt_tokens: promptTokens,
 						completion_tokens: completionTokens,
