@@ -32,7 +32,9 @@ import { createServer } from 'node:http';
 const PORT = Number(process.env.PORT ?? 8799);
 const script = (process.env.SCRIPT ?? 'ok').split(',');
 const logRequests = process.env.LOG_REQUESTS === '1';
+const COMPACT_DELAY_MS = Number(process.env.COMPACT_DELAY_MS ?? 1500);
 let served = 0;
+let growTurn = 0;
 
 function sse(res, frames) {
 	res.writeHead(200, {
@@ -45,7 +47,7 @@ function sse(res, frames) {
 	res.end();
 }
 
-function okFrames(id, text) {
+function okFrames(id, text, usage = { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 }) {
 	const at = Math.floor(Date.now() / 1000);
 	const base = { id, object: 'chat.completion.chunk', created: at, model: 'fake-model' };
 	return [
@@ -54,7 +56,7 @@ function okFrames(id, text) {
 		{
 			...base,
 			choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
-			usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+			usage,
 		},
 	];
 }
@@ -95,6 +97,53 @@ const server = createServer(async (req, res) => {
 			// 「summary is not smaller than the shadowed content」拒绝（那是正确行为）。
 			sse(res, okFrames(`cmpl-${served}`, 'LONG-ANSWER ' + '内容填充。'.repeat(200)));
 			return;
+
+		case 'grow': {
+			// 隔离演示模式（play.mjs compaction）：
+			//   第 1 轮：prompt_tokens=26000（约 51% 触发阈值，展示常态进度水位）
+			//   第 2 轮：prompt_tokens=46000（约 88% 触发阈值，进入琥珀临近态）
+			//   第 3 轮：prompt_tokens=60000（超过 128K×0.42=53.8K，触发自动压缩）
+			//   压缩摘要请求（tools=0 且 max_tokens=8192）：延迟 1.5s 返回短摘要并重置轮次，
+			//   让右上角「压缩中…」波浪扫光动画清晰可见。
+			let parsed = {};
+			try {
+				parsed = JSON.parse(body);
+			} catch {
+				/* ignore */
+			}
+			const maxTokens = parsed.max_tokens ?? parsed.max_completion_tokens;
+			const isSummarization = (parsed.tools ?? []).length === 0 && maxTokens === 8192;
+			if (isSummarization) {
+				await new Promise((resolve) => setTimeout(resolve, COMPACT_DELAY_MS));
+				growTurn = 0;
+				sse(
+					res,
+					okFrames(`cmpl-${served}`, '已将前序对话压缩为精简摘要，保留近期关键上下文。', {
+						prompt_tokens: 14000,
+						completion_tokens: 320,
+						total_tokens: 14320,
+					}),
+				);
+				return;
+			}
+			growTurn += 1;
+			const promptTokens = growTurn === 1 ? 26000 : growTurn === 2 ? 46000 : 60000;
+			const completionTokens = 1200;
+			sse(
+				res,
+				okFrames(
+					`cmpl-${served}`,
+					`[模拟第 ${growTurn} 轮 · 上下文 ${Math.round((promptTokens + completionTokens) / 1000)}K] ` +
+						'这是一段用于演示上下文水位上涨与自动压缩触发的模拟长回复。'.repeat(25),
+					{
+						prompt_tokens: promptTokens,
+						completion_tokens: completionTokens,
+						total_tokens: promptTokens + completionTokens,
+					},
+				),
+			);
+			return;
+		}
 
 		case 'ok-slow':
 			setTimeout(() => sse(res, okFrames(`cmpl-${served}`, `pong-from-${PORT}-${served}`)), 200);

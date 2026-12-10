@@ -1559,12 +1559,12 @@ test('the popover supports inline quick-edit and one-click jump to full config',
 	};
 	let tree = badge.renderComponent(badge.badge.component, badge.props);
 
-	// Toggle auto switch
-	const autoSwitch = nodesWhere(tree, (node) => node.type === 'input' && node.props?.className === 'ccbSwitch')[0];
-	assert.ok(autoSwitch, 'auto switch renders in popover');
-	autoSwitch.props.onChange({ target: { checked: false } });
-	await tick();
-	assert.deepEqual(mutations[0], [{ op: 'set', path: ['auto'], value: false }]);
+	// Dangerous auto-compaction toggle is NOT exposed in the quick popover;
+	// custom hover tooltips render with role="tooltip" instead of dotted native titles.
+	const autoSwitch = nodesWhere(tree, (node) => node.type === 'input' && node.props?.type === 'checkbox')[0];
+	assert.equal(autoSwitch, undefined, 'auto switch must not be exposed in quick popover');
+	const tooltips = nodesWhere(tree, (node) => node.props?.role === 'tooltip');
+	assert.ok(tooltips.length >= 2, 'custom hover tooltips render for key labels');
 
 	// Edit threshold inline and save
 	const thresholdInput = nodesWhere(tree, (node) => node.type === 'input' && node.props?.['aria-label'] === 'pThreshold')[0];
@@ -1574,7 +1574,7 @@ test('the popover supports inline quick-edit and one-click jump to full config',
 	assert.ok(quickSave, 'quick save button appears when dirty');
 	quickSave.props.onClick();
 	await tick();
-	assert.deepEqual(mutations[1], [
+	assert.deepEqual(mutations[0], [
 		{ op: 'set', path: ['default', 'threshold'], value: 0.55 },
 		{ op: 'unset', path: ['default', 'thresholdTokens'] },
 	]);
