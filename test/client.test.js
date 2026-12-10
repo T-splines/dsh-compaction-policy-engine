@@ -665,7 +665,13 @@ test('the engine reserve is a separate field from the derived gap', async () => 
 test('the bundle registers the settings card and the in-session badge', async () => {
 	const { registered, exports } = await bootClient({ sessionId: 's1' });
 	const slots = registered.map((entry) => entry.slot).sort();
-	assert.deepEqual(slots, ['conversation.session.header.utilities', 'settings.models.footer']);
+	assert.deepEqual(slots, [
+		'conversation.session.header.utilities',
+		'plugins.bundle.config',
+		'plugins.detail.actions',
+		'settings.models.footer',
+		'settings.section',
+	]);
 
 	// Both services the badge reaches through the ctx proxy must be declared, or
 	// the loader entry fails at materialization with a browser-console-only error
@@ -736,7 +742,7 @@ test('the badge reports the resolved policy and the token budget it maps to', as
 	};
 	const pressure = { pressureTokens: 40_000, contextWindow: 1_000_000 };
 	const modelSelection = { lastUsed: { provider: 'deepseek-official', model: 'deepseek-flash' } };
-	const { registered, renderComponent, bindFace } = await bootClient({
+	const { registered, renderComponent, renderAgain, bindFace } = await bootClient({
 		sessionId: 's1',
 		policy,
 		pressure,
@@ -746,26 +752,27 @@ test('the badge reports the resolved policy and the token budget it maps to', as
 	const badge = registered.find((entry) => entry.slot === 'conversation.session.header.utilities');
 	const face = badge.spec.inject('s1');
 	const session = face.useSession();
-	const rendered = text(
-		renderComponent(badge.component, {
-			...bindFace(face),
-			// The real renderer merges this in from the standard session scope.
-			useSession: () => session,
-			t: (key) => key,
-		}),
-	);
+	const props = { ...bindFace(face), useSession: () => session, t: (key) => key };
+	let tree = renderComponent(badge.component, props);
+	const compact = text(tree);
 
 	// Headline: ratio plus the scaled budget, not a bare percentage — 0.2 of a
 	// 1M window is 200K, and that is the number the operator acts on.
-	assert.match(rendered, /20%/, 'headline must carry the effective ratio');
-	assert.match(rendered, /200K/, 'headline must carry the scaled trigger budget');
-	// Attribution: the threshold is user-set, the summarization model falls back
-	// to the engine default, and the target route is named.
-	assert.match(rendered, /pLayerDefault/);
-	assert.match(rendered, /pUser/);
-	assert.match(rendered, /pLayerEngine/);
-	assert.match(rendered, /deepseek-official\/deepseek-flash/);
-	assert.match(rendered, /40K/);
+	assert.match(compact, /20%/, 'headline must carry the effective ratio');
+	assert.match(compact, /200K/, 'headline must carry the scaled trigger budget');
+	assert.match(compact, /deepseek-official\/deepseek-flash/);
+	assert.match(compact, /40K/);
+	assert.doesNotMatch(compact, /pLayerEngine/, 'secondary details stay collapsed by default');
+
+	// Expanding More details reveals layer attribution and diagnostic rows.
+	const disclosure = nodesWhere(tree, (node) => node.type === 'button' && node.props?.className === 'ccbDisclosureBtn')[0];
+	assert.ok(disclosure, 'disclosure button is present');
+	disclosure.props.onClick();
+	tree = renderAgain(badge.component, props);
+	const expanded = text(tree);
+	assert.match(expanded, /pLayerDefault/);
+	assert.match(expanded, /pUser/);
+	assert.match(expanded, /pLayerEngine/);
 });
 
 test('the badge says the window is unknown instead of inventing a budget', async () => {
@@ -850,15 +857,20 @@ test('a compaction the engine triggered itself is labelled automatic', async () 
 
 test('a session with no compaction yet names no route', async () => {
 	// An empty window is the ordinary state of a fresh conversation. The face has
-	// nothing to say and says nothing — a badge reading "no compaction yet" on
-	// every new session would be noise — while the panel still states the fact
-	// rather than leaving the row blank.
-	const { badge, props, renderComponent } = await renderBadge({ clickBadge: true, eventSource: makeEventSource() });
-	const rendered = text(renderComponent(badge.component, props));
+	// nothing to say and says nothing, and the compact popover omits the empty
+	// last-compaction row until "More details" is expanded.
+	const { badge, props, renderComponent, renderAgain } = await renderBadge({ clickBadge: true, eventSource: makeEventSource() });
+	let tree = renderComponent(badge.component, props);
+	const compact = text(tree);
 
-	assert.doesNotMatch(rendered, /model-b/, 'no record means no route to name');
-	assert.doesNotMatch(rendered, /undefined/, 'and certainly not a fabricated one');
-	assert.match(rendered, /lastSummaryNone/, 'the panel states the absence');
+	assert.doesNotMatch(compact, /model-b/, 'no record means no route to name');
+	assert.doesNotMatch(compact, /undefined/, 'and certainly not a fabricated one');
+	assert.doesNotMatch(compact, /lastSummaryNone/, 'empty compaction row stays tucked in More details');
+
+	const disclosure = nodesWhere(tree, (node) => node.type === 'button' && node.props?.className === 'ccbDisclosureBtn')[0];
+	disclosure.props.onClick();
+	tree = renderAgain(badge.component, props);
+	assert.match(text(tree), /lastSummaryNone/, 'expanded details state the absence');
 });
 
 test('a session with no event window leaves the badge on its policy face', async () => {
@@ -1356,8 +1368,12 @@ test('the card and the popover name the presets the takeover row rewrote, and st
 
 	const badge = await renderBadge({ clickBadge: true, eventSource: makeEventSource() });
 	badge.props.useEngineRuntime = () => ({ status: 'ready', value: runtime });
-	const panel = text(badge.renderComponent(badge.badge.component, badge.props));
-	assert.match(panel, /presetsLabel[\s\S]*standard, minimal/, 'the popover carries the same line');
+	let badgeTree = badge.renderComponent(badge.badge.component, badge.props);
+	const disclosure = nodesWhere(badgeTree, (node) => node.type === 'button' && node.props?.className === 'ccbDisclosureBtn')[0];
+	disclosure.props.onClick();
+	badgeTree = badge.renderAgain(badge.badge.component, badge.props);
+	const panel = text(badgeTree);
+	assert.match(panel, /presetsLabel[\s\S]*standard, minimal/, 'the expanded popover carries the same line');
 });
 
 test('the engine line reports a token-budget policy in tokens, not as a bare source name', async () => {
@@ -1459,4 +1475,114 @@ test('the badge compares engine runtime against default policy without false mis
 	});
 	const panel = text(badge.renderComponent(badge.badge.component, badge.props));
 	assert.doesNotMatch(panel, /engineMismatch/, 'a provider override must not trigger a false engine mismatch');
+});
+
+test('the badge turns into a red alert pill when the engine is not mounted or out of sync', async () => {
+	const policy = { value: { auto: true, default: { threshold: 0.42, retain: 0.08 } }, user: {} };
+	const missing = await renderBadge({ clickBadge: true, policy, pressure: { pressureTokens: 10_000, contextWindow: 200_000 } });
+	missing.props.useEngineRuntime = () => ({ status: 'ready', value: undefined });
+	const missingTree = missing.renderComponent(missing.badge.component, missing.props);
+	const missingBtn = nodesWhere(missingTree, (node) => node.type === 'button' && String(node.props?.className ?? '').includes('ccbBadge'))[0];
+	assert.ok(missingBtn.props.className.includes('ccbBadgeAlert'), 'missing engine triggers red alert pill');
+	assert.match(text(missingBtn), /badgeInactive/, 'pill headline states inactive');
+	const alertBox = nodesWhere(missingTree, (node) => node.props?.className === 'ccbAlertBox')[0];
+	assert.ok(alertBox, 'popover shows prominent alert box at top');
+	assert.match(text(alertBox), /engineMissing/);
+
+	const mismatch = await renderBadge({ clickBadge: true, policy, pressure: { pressureTokens: 10_000, contextWindow: 200_000 } });
+	mismatch.props.useEngineRuntime = () => ({
+		status: 'ready',
+		value: { threshold: 0.8, retain: 0.16, auto: true, source: 'composition' },
+	});
+	const mismatchTree = mismatch.renderComponent(mismatch.badge.component, mismatch.props);
+	const mismatchBtn = nodesWhere(mismatchTree, (node) => node.type === 'button' && String(node.props?.className ?? '').includes('ccbBadge'))[0];
+	assert.ok(mismatchBtn.props.className.includes('ccbBadgeAlert'), 'mismatched engine triggers red alert pill');
+	assert.match(text(mismatchBtn), /badgeMismatch/, 'pill headline states out of sync');
+});
+
+test('the badge animates while compaction is in progress and clears when it ends', async () => {
+	const eventSource = makeEventSource([{ type: 'event', event: { type: 'compaction/start', seq: 100 } }]);
+	const badge = await renderBadge({
+		eventSource,
+		policy: { value: { auto: true, default: { threshold: 0.42, retain: 0.08 } }, user: {} },
+		pressure: { pressureTokens: 80_000, contextWindow: 200_000 },
+	});
+	badge.props.useEngineRuntime = () => ({
+		status: 'ready',
+		value: { threshold: 0.42, retain: 0.08, auto: true, source: 'cordis.patch.yml' },
+	});
+	let tree = badge.renderComponent(badge.badge.component, badge.props);
+	const btn = () => nodesWhere(tree, (node) => node.type === 'button' && String(node.props?.className ?? '').includes('ccbBadge'))[0];
+	assert.ok(btn().props.className.includes('ccbBadgeCompacting'), 'compacting class applied');
+	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbWave').length === 1, 'wave overlay rendered');
+	assert.match(text(btn()), /badgeCompacting/);
+
+	const dispose = badge.runEffects();
+	eventSource.append({ type: 'event', event: { type: 'compaction/end', seq: 101 } });
+	tree = badge.renderAgain(badge.badge.component, badge.props);
+	assert.equal(btn().props.className.includes('ccbBadgeCompacting'), false, 'compacting class clears after end');
+	assert.equal(nodesWhere(tree, (node) => node.props?.className === 'ccbWave').length, 0);
+	dispose();
+});
+
+test('the badge enters approaching state at >= 80% of compaction threshold', async () => {
+	const badge = await renderBadge({
+		clickBadge: true,
+		policy: { value: { auto: true, default: { threshold: 0.5, retain: 0.08 } }, user: {} },
+		pressure: { pressureTokens: 85_000, contextWindow: 200_000 }, // 85K / 100K = 85%
+	});
+	badge.props.useEngineRuntime = () => ({
+		status: 'ready',
+		value: { threshold: 0.5, retain: 0.08, auto: true, source: 'cordis.patch.yml' },
+	});
+	const tree = badge.renderComponent(badge.badge.component, badge.props);
+	const btn = nodesWhere(tree, (node) => node.type === 'button' && String(node.props?.className ?? '').includes('ccbBadge'))[0];
+	assert.ok(btn.props.className.includes('ccbBadgeApproaching'), 'approaching state applied');
+	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbFill ccbFillWarn').length === 1, 'amber progress fill');
+	assert.ok(nodesWhere(tree, (node) => node.props?.className === 'ccbProgBar ccbProgBarWarn').length === 1, 'amber popover progress bar');
+});
+
+test('the popover supports inline quick-edit and one-click jump to full config', async () => {
+	const mutations = [];
+	let jumped = false;
+	const badge = await renderBadge({
+		clickBadge: true,
+		policy: { value: { auto: true, default: { threshold: 0.42, retain: 0.08 } }, user: {} },
+		pressure: { pressureTokens: 20_000, contextWindow: 200_000 },
+	});
+	badge.props.mutate = async (ops) => {
+		mutations.push(ops);
+		return true;
+	};
+	badge.props.openConfig = () => {
+		jumped = true;
+	};
+	let tree = badge.renderComponent(badge.badge.component, badge.props);
+
+	// Toggle auto switch
+	const autoSwitch = nodesWhere(tree, (node) => node.type === 'input' && node.props?.className === 'ccbSwitch')[0];
+	assert.ok(autoSwitch, 'auto switch renders in popover');
+	autoSwitch.props.onChange({ target: { checked: false } });
+	await tick();
+	assert.deepEqual(mutations[0], [{ op: 'set', path: ['auto'], value: false }]);
+
+	// Edit threshold inline and save
+	const thresholdInput = nodesWhere(tree, (node) => node.type === 'input' && node.props?.['aria-label'] === 'pThreshold')[0];
+	thresholdInput.props.onChange({ target: { value: '0.55' } });
+	tree = badge.renderAgain(badge.badge.component, badge.props);
+	const quickSave = nodesWhere(tree, (node) => node.type === 'button' && node.props?.children === 'quickSave')[0];
+	assert.ok(quickSave, 'quick save button appears when dirty');
+	quickSave.props.onClick();
+	await tick();
+	assert.deepEqual(mutations[1], [
+		{ op: 'set', path: ['default', 'threshold'], value: 0.55 },
+		{ op: 'unset', path: ['default', 'thresholdTokens'] },
+	]);
+
+	// Click Full settings button
+	tree = badge.renderAgain(badge.badge.component, badge.props);
+	const configBtn = nodesWhere(tree, (node) => node.type === 'button' && node.props?.className === 'ccbConfigBtn')[0];
+	assert.ok(configBtn, 'full settings button renders in header');
+	configBtn.props.onClick();
+	assert.equal(jumped, true, 'openConfig callback invoked');
 });

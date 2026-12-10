@@ -80,5 +80,5 @@
       name: '@magic6/dsh-compaction-policy-engine'
       config:
         default:
-          threshold: 0.8
-          retain: 0.16
+          threshold: 0.42
+          retain: 0.08

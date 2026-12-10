@@ -9,14 +9,14 @@
 - [x] 全 UI 视觉回归闭环（`npm run test:ui` / `npm run test:ui:watch`），覆盖暗/浅双主题与复杂回退链状态
 - [x] 执行 `release-preflight.sh` 与 `release-ship.sh` 发布 `v0.5.20`（npm + GitHub Release 三方验绿）
 
-### 阶段 B：v0.5.21（✅ 已完成，待发版）
+### 阶段 B：v0.5.21（✅ 已发版并三方验绿）
 - [x] P0-1：`lib/index.js` `compactNow` 补齐 `return await this.compactNowWithRetention(...)`
 - [x] P0-2：`lib/index.js` `keepFromIdx === undefined` 时直接返回 `null`，避免退回 `super.compactNow`（`retain = 0`）
 - [x] P0-3：`lib/index.js` 通过 `buildParentConfig()` + 单次调用 `receiver` 消除共享可变 `this.config` 并发竞态，并修复 `retainTokensForManual` 按目标解析（经 `toBasicConfig`）
 - [x] P0-4：`lib/settings-file.js` 修复简易 YAML 解析器把行内 `[]`/`{}` 当字符串的问题
 - [x] P0-5：`lib/index.js` 分离 `_fileSectionOrigin` 与 `_fileOrigin` 并引入 `_policyEpoch`，修复二次重载丢失 `settings.yaml` 及 1 秒轮询 `_patchEntry` 覆盖 `livePolicy`
 - [x] 补齐 6 条回归单测，`npm test` 248/248 全绿
-- [ ] 执行 `release-ship.sh . --yes` 发布 `v0.5.21`
+- [x] 执行 `release-ship.sh . --yes` 发布 `v0.5.21`
 
 ---
 

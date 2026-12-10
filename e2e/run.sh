@@ -215,8 +215,8 @@ run_fired() {
 # 2026-11-30 之前这条断言的是 stderr 出现 `NO THRESHOLD`：那时引擎的 composition 是 `{}`，
 # companion 行的 config 只能靠轮询文件搬过来，场景 2 删掉 profile 里的行就等于"策略没到"。
 # 现在配置经 companion 的活服务直达引擎，而 bundle 自己的 patch 永远会插入 companion
-# （出厂 default 0.8/0.16），所以"什么都没配"的引擎看到的是**已声明**的出厂层——卡片显示
-# 的也是 0.8/0.16，不存在"操作者以为生效了、实际没有"的不一致，NO THRESHOLD 不该报。
+# （出厂 default 0.42/0.08），所以"什么都没配"的引擎看到的是**已声明**的出厂层——卡片显示
+# 的也是 0.42/0.08，不存在"操作者以为生效了、实际没有"的不一致，NO THRESHOLD 不该报。
 # 这条场景改为断言引擎**说明来源与数值**（source= + threshold=），静默才是罪；
 # "策略完全没到引擎"（服务不可见、文件也没有）的 NO THRESHOLD 路径由单元测试覆盖
 # （test/unstated-threshold.test.js）。
@@ -242,10 +242,10 @@ PY
 	stop_server
 
 	# 引擎必须说明它采用的门槛和这一层的来源；只打一个裸数字等于没说。
-	grep -qE '\[compaction\] engine up: .*threshold=0\.8 .*source=(companion|cordis\.patch\.yml)' <<<"$out" \
-		|| problems+=("engine up 没有说明 threshold=0.8 与 source=（操作者无法分辨默认值与配置值）: $(grep -o 'engine up.*' <<<"$out" | head -1)")
-	grep -qE '\[compact-debug\].*thresholdRatio=0\.8' <<<"$out" \
-		|| problems+=("门限诊断里没有 thresholdRatio=0.8（看不到引擎实际采用的值）")
+	grep -qE '\[compaction\] engine up: .*threshold=0\.42 .*source=(companion|cordis\.patch\.yml)' <<<"$out" \
+		|| problems+=("engine up 没有说明 threshold=0.42 与 source=（操作者无法分辨默认值与配置值）: $(grep -o 'engine up.*' <<<"$out" | head -1)")
+	grep -qE '\[compact-debug\].*thresholdRatio=0\.42' <<<"$out" \
+		|| problems+=("门限诊断里没有 thresholdRatio=0.42（看不到引擎实际采用的值）")
 
 	if [ "${#problems[@]}" -eq 0 ]; then ok "$name"; else
 		bad "$name"; local p; for p in "${problems[@]}"; do printf '      %s\n' "$p"; done
