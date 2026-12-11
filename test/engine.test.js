@@ -858,3 +858,37 @@ test('concurrent compactIfNeeded calls for different targets do not cross-contam
 		engine._settingsFileWatcher?.();
 	}
 });
+
+test('compactIfNeeded with undefined target uses baseline config instead of inheriting a prior target override', async () => {
+	const ctx = new Context();
+	ctx.provide('llm', {
+		resolveModelInfo: async () => ({ context: { contextWindow: 1_000_000 } }),
+	});
+	const engine = new CompactionControlEngine(ctx, {
+		default: { threshold: 0.8, retain: 0.1 },
+		providers: {
+			'provider-a': { threshold: 0.3, retain: 0.05 },
+		},
+	});
+	const BaseProto = Object.getPrototypeOf(CompactionControlEngine.prototype);
+	const original = BaseProto.compactIfNeeded;
+	const seen = [];
+	BaseProto.compactIfNeeded = async function () {
+		seen.push({ thresholdRatio: this.config.thresholdRatio, retainRatio: this.config.retainRatio });
+		return null;
+	};
+	try {
+		await engine.compactIfNeeded(fakeAgent('provider-a', 'model-a'), 'pressure', undefined);
+		const noTargetAgent = {
+			session: { id: 'session-no-target', requestHeader: () => undefined, toolHistory: () => ({}) },
+			options: {},
+		};
+		await engine.compactIfNeeded(noTargetAgent, 'pressure', undefined);
+		assert.deepEqual(seen[0], { thresholdRatio: 0.3, retainRatio: 0.05 });
+		assert.deepEqual(seen[1], { thresholdRatio: 0.8, retainRatio: 0.1 });
+	} finally {
+		BaseProto.compactIfNeeded = original;
+		engine._patchFileWatcher?.();
+		engine._settingsFileWatcher?.();
+	}
+});

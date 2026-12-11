@@ -539,3 +539,21 @@ test('an empty chain leaves the parent its own single-route call', async () => {
 	const engine = makeEngine({ default: { summarizationModel: ref(PRIMARY) } });
 	assert.deepEqual(engine.controlConfig.default.summarizationFallback ?? [], [], 'no chain is configured');
 });
+
+test('fallback success log reports the primary failure reason instead of "no summary text"', async () => {
+	const engine = makeEngine();
+	const logger = recordingLogger();
+	engine.ctx.logger = logger;
+	const llm = recordingLlm({
+		[ref(PRIMARY)]: failure('rate limited', 'RATE_LIMITED'),
+		[ref(STRONG)]: success('recovered summary'),
+	});
+
+	const yielded = await drain(engine, llm, { provider: PRIMARY.provider, model: PRIMARY.model }, { fallback: [STRONG], signal: undefined });
+	assert.equal(yielded[0].text, 'recovered summary');
+
+	const fallbackInfo = logger.lines.find((line) => line.includes('summarization fell back to'));
+	assert.ok(fallbackInfo, 'logs the fallback success line');
+	assert.match(fallbackInfo, /RATE_LIMITED: rate limited/, 'names the actual primary failure reason');
+	assert.doesNotMatch(fallbackInfo, /no summary text/, 'never falls back to the stale "no summary text" placeholder');
+});

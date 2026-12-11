@@ -205,6 +205,10 @@ run_fired() {
 	fi
 
 	stop_server
+	local verify_out
+	if ! verify_out="$(node "$REPO/e2e/verify-sessions.mjs" --dsh-home "$DSH_HOME" --dsh-bin "$DSH_BIN" --min-sessions 1 --require-event compaction/summary 2>&1)"; then
+		problems+=("冷读校验失败: $verify_out")
+	fi
 	if [ "${#problems[@]}" -eq 0 ]; then ok "$name"; else
 		bad "$name"; local p; for p in "${problems[@]}"; do printf '      %s\n' "$p"; done
 	fi
@@ -313,6 +317,10 @@ PY
 	[ "$saw_fire" = "1" ] || problems+=("主摘要模型 500 后未能通过回退链完成压缩（未见 FIRED）")
 	grep -q 'action=500' "$WORK/fake-fail.log" 2>/dev/null \
 		|| problems+=("主摘要模型 fake-fail/broken 从未被请求过")
+	local verify_out
+	if ! verify_out="$(node "$REPO/e2e/verify-sessions.mjs" --dsh-home "$DSH_HOME" --dsh-bin "$DSH_BIN" --min-sessions 1 --require-event compaction/summary 2>&1)"; then
+		problems+=("冷读校验失败: $verify_out")
+	fi
 
 	if [ "${#problems[@]}" -eq 0 ]; then ok "$name"; else
 		bad "$name"; local p; for p in "${problems[@]}"; do printf '      %s\n' "$p"; done
@@ -402,6 +410,15 @@ main() {
 	if [ -z "$only" ] || [ "$only" = fallback ]; then run_fallback; fi
 	if [ -z "$only" ] || [ "$only" = empty-yaml ]; then run_empty_yaml; fi
 	if [ -z "$only" ] || [ "$only" = provider-layer ]; then run_provider_layer; fi
+
+	section "冷读门禁（真实 V4 反序列化全量扫描）"
+	local cold_out
+	if cold_out="$(node "$REPO/e2e/verify-sessions.mjs" --dsh-home "$DSH_HOME" --dsh-bin "$DSH_BIN" --min-sessions 1 2>&1)"; then
+		ok "全量会话冷读通过: $cold_out"
+	else
+		bad "全量会话冷读失败"
+		printf '      %s\n' "$cold_out"
+	fi
 
 	printf '\n\033[1m结果：%d 通过，%d 失败\033[0m\n' "$pass" "$fail"
 	if [ "$fail" -gt 0 ]; then printf '失败项：\n'; printf '  - %s\n' "${failed_names[@]}"; return 1; fi
