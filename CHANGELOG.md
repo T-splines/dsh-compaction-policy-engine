@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.23] - 2026-12-11
+
+### 修复与测试加固
+
+- **隔离无路由 target 的基线配置**：新增 `baselineParentConfig()`，`compactIfNeeded()` 与 `summarize()` 在未路由目标（`target === undefined`）时始终使用当前全局基线配置，不再继承共享 `this.config` 中前序并发会话的按模型/供应商覆写；`reportUnstatedThreshold()` 同步改为读取本次调用的 `callConfig`。
+- **修复摘要回退成功日志的失败原因**：`streamWithFallback()` 在备用路由成功时输出主路由真实失败原因（`reasons[0]`），不再恒定落入 `no summary text`。
+- **新增真实宿主 E2E V4 冷读门禁**：新增 `e2e/verify-sessions.mjs`，在 `e2e/run.sh` 的 `fired`、`fallback` 场景与末尾全量扫描中对会话 `.jsonl.zstd` 执行真实 V4 反序列化校验（`compaction/summary` 存在且零损坏），补充 2 条单测回归（全部 **254/254** 单元测试通过）。
+
+### Fixed & Testing (English Summary)
+
+- **Isolate untargeted baseline config**: Added `baselineParentConfig()` so `compactIfNeeded()` and `summarize()` never inherit a prior concurrent session's per-model/provider override from shared `this.config` when `target === undefined`; updated `reportUnstatedThreshold()` to read `callConfig`.
+- **Log actual primary failure reason on fallback success**: `streamWithFallback()` now logs `reasons[0]` instead of always falling through to `no summary text`.
+- **Real-host E2E V4 cold-read gate**: Added `e2e/verify-sessions.mjs` and wired strict V4 deserialization checks into `fired`, `fallback`, and the final full-sweep gate in `e2e/run.sh` (254/254 unit tests passing).
+
 ## [0.5.22] - 2026-12-10
 
 ### 优化与新增（使用体验与状态可视化）
