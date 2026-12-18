@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 
 import { patchFilePaths, readPatchEntryConfig } from '../lib/settings-file.js';
+import { resolveConfig } from '../lib/policy.js';
 
 /** A patch document shaped like the real one: prose, two entries, a chain. */
 const PATCH = [
@@ -66,6 +67,32 @@ test('a commented-out mention of the id is not an entry', () => {
 		'',
 	].join('\n');
 	assert.equal(readPatchEntryConfig(commentedHeader), undefined, 'a commented header must not yield a config');
+});
+
+test('provider keys merge case-insensitively across patch entries', () => {
+ const patch = [
+  '- id: compaction-control-host', '  config:', '    providers:', '      Gateway:', '        retain: 0.1',
+  '- id: compaction-control-settings', '  config:', '    providers:', '      gateway:', '        threshold: 0.5',
+ ].join('\n');
+ assert.deepEqual(readPatchEntryConfig(patch).providers, { Gateway: { retain: 0.1, threshold: 0.5 } });
+});
+
+test('mount preset is removed before policy resolution and does not leak across entries', () => {
+	const patch = [
+		'- id: compaction-control-host', '  config:', '    preset: host', '    default:', '      retain: 0.1',
+		'- id: compaction-control-settings', '  config:', '    preset: settings', '    default:', '      threshold: 0.5',
+	].join('\n');
+	const document = readPatchEntryConfig(patch);
+	assert.deepEqual(document, { default: { retain: 0.1, threshold: 0.5 } });
+	assert.doesNotThrow(() => resolveConfig(document));
+});
+
+test('duplicate case-insensitive providers within any one entry are rejected', () => {
+	const host = '- id: compaction-control-host\n  config:\n    providers:\n      Gateway:\n        retain: 0.1\n';
+	const duplicate = '- id: compaction-control-settings\n  config:\n    providers:\n      Gateway:\n        threshold: 0.5\n      gateway:\n        retain: 0.2\n';
+	for (const text of [duplicate, host + duplicate, duplicate + host]) {
+		assert.throws(() => readPatchEntryConfig(text), /duplicate provider policy for gateway/);
+	}
 });
 
 test('the chain is read as strings, not as a list of empty mappings', () => {
@@ -184,6 +211,33 @@ test('the host entry is used when the settings entry is absent', () => {
 	].join('\n');
 	const config = readPatchEntryConfig(text);
 	assert.equal(config.default.threshold, 0.32);
+});
+
+test('settings and host entries merge nested provider policies with settings precedence', () => {
+	const text = [
+		'- id: compaction-control-settings',
+		'  config:',
+		'    providers:',
+		'      gateway:',
+		'        threshold: 0.7',
+		'        summarizationFallback: []',
+		'- id: compaction-control-host',
+		'  config:',
+		'    auto: false',
+		'    providers:',
+		'      gateway:',
+		'        threshold: 0.3',
+		'        retain: 0.1',
+		'        summarizationFallback:',
+		'          - x/y',
+		'      other:',
+		'        threshold: 0.5',
+	].join('\n');
+	assert.deepEqual(readPatchEntryConfig(text), {
+		auto: false,
+		providers: { gateway: { threshold: 0.7, retain: 0.1, summarizationFallback: [] }, other: { threshold: 0.5 } },
+	});
+	assert.equal(readPatchEntryConfig(text, 'compaction-control-host').providers.gateway.threshold, 0.3);
 });
 
 test('neither candidate entry yields undefined', () => {
