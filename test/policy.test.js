@@ -33,6 +33,7 @@ test('an empty config yields the documented defaults', () => {
 	assert.equal(policy.maxTokens, DEFAULT_MAX_TOKENS);
 	assert.equal(policy.summarizationModel, AUTO);
 	assert.equal(policy.summarizationTarget, undefined);
+	assert.equal(policy.summarizationEffort, 'off');
 });
 
 test('the global default layer applies to every target', () => {
@@ -242,12 +243,25 @@ test('the thinking-off level is matched against what a route declares', () => {
 	assert.equal(pickThinkingOff([]), undefined);
 	assert.equal(pickThinkingOff(undefined), undefined);
 
-	// The field is gone from the policy vocabulary: the engine decides this, not
-	// the operator, and a stale settings section naming it must now fail loud.
+	// The old free-form field remains unsupported.
 	assert.throws(
 		() => resolveConfig({ default: { summarizationReasoningEffort: 'high' } }),
 		/unknown field "summarizationReasoningEffort"/,
 	);
+});
+
+test('summary effort follows the conversation layers and accepts only off or inherit', () => {
+	const config = resolveConfig({
+		default: { summarizationEffort: 'inherit' },
+		providers: { 'gateway-b': { summarizationEffort: 'off' } },
+		models: [{ ...TARGET, summarizationEffort: 'inherit' }],
+	});
+	assert.equal(resolvePolicy(config, { ...TARGET, provider: 'other' }).summarizationEffort, 'inherit');
+	assert.equal(resolvePolicy(config, { ...TARGET, model: 'other' }).summarizationEffort, 'off');
+	assert.equal(resolvePolicy(config, TARGET).summarizationEffort, 'inherit');
+	for (const value of ['high', 'auto', false, null]) {
+		assert.throws(() => resolveConfig({ models: [{ ...TARGET, summarizationEffort: value }] }), /models\[0\]\.summarizationEffort/);
+	}
 });
 
 // ── what the summarization call can be told about thinking ──────────────────

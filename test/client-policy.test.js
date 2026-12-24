@@ -156,6 +156,11 @@ test('resolveView agrees with the host resolver, field by field', async () => {
 			models: [{ provider: 'local', model: 'model-x', threshold: 0.9 }],
 		},
 		{ default: { summarizationModel: 'gateway-b/model-f', maxTokens: 4096 } },
+		{
+			default: { summarizationEffort: 'inherit' },
+			providers: { local: { summarizationEffort: 'off' } },
+			models: [{ provider: 'local', model: 'model-x', summarizationEffort: 'inherit' }],
+		},
 		{ auto: false, default: { threshold: 0.33 } },
 		// The two fields the GUI grew for the fallback chain and the engine's own
 		// reserve. Both resolve through all three layers, and the chain is an
@@ -182,11 +187,7 @@ test('resolveView agrees with the host resolver, field by field', async () => {
 			assert.equal(view.retainRatio ?? ENGINE_DEFAULT_RETAIN, host.retainRatio, `retain: ${label}`);
 			assert.equal(view.summarizationModel, host.summarizationModel, `model: ${label}`);
 			assert.equal(view.maxTokens ?? 8192, host.maxTokens, `maxTokens: ${label}`);
-			assert.equal(
-				view.summarizationReasoningEffort,
-				host.summarizationReasoningEffort,
-				`summarizationReasoningEffort: ${label}`,
-			);
+			assert.equal(view.summarizationEffort, host.summarizationEffort, `summarizationEffort: ${label}`);
 			assert.equal(view.auto, config.auto, `auto: ${label}`);
 			// The chain is compared as an ordered `provider/model` list, because its
 			// order is its meaning: a view that agreed on membership but not on order

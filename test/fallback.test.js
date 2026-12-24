@@ -278,6 +278,20 @@ test('an aborted call does not spend money on the next route', async () => {
 	assert.equal(llm.calls.length, 1, 'the fallback is not attempted after an abort');
 });
 
+test('inherit preserves an explicit effort from the parent across fallback attempts', async () => {
+	const engine = makeEngine();
+	const efforts = [];
+	const llm = {
+		async *stream(options) {
+			efforts.push(options.reasoningEffort);
+			yield* (options.model === PRIMARY.model ? failure('retry') : success('done'));
+		},
+		resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'off' }] } }),
+	};
+	await drain(engine, llm, { ...PRIMARY, reasoningEffort: 'low' }, { fallback: [STRONG], effortMode: 'inherit' });
+	assert.deepEqual(efforts, ['low', 'low']);
+});
+
 test('the effort rides along with whichever route serves the summary', async () => {
 	// The two features share one shadow, so a route that offers a "do not think"
 	// level gets it wherever in the chain it sits: without it that route would

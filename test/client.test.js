@@ -511,6 +511,30 @@ function chainControl(tree, label, type = 'button') {
 	return nodesWhere(tree, (node) => node.type === type && node.props['aria-label'] === label)[0];
 }
 
+test('the card saves summary thinking on the selected layer and resets just that field', async () => {
+	const policy = {
+		value: { default: { summarizationEffort: 'inherit' }, providers: { local: { threshold: 0.4 } } },
+		user: { default: { summarizationEffort: 'inherit' } },
+	};
+	const { entry, props, mutations, renderComponent, renderAgain } = await bootCard({ policy });
+	const select = (tree) => nodesWhere(tree, (node) => node.type === 'select' && node.props['aria-label'] === 'pEffort')[0];
+	let tree = renderComponent(entry.component, props);
+	assert.equal(select(tree).props.value, 'inherit');
+	nodesWhere(tree, (node) => node.type === 'button' && node.props.children === 'reset')[0].props.onClick();
+	await tick();
+	assert.deepEqual(mutations[0], [{ op: 'unset', path: ['default', 'summarizationEffort'] }]);
+
+	layerSelect(tree).props.onChange({ target: { value: 'local' } });
+	tree = renderAgain(entry.component, props);
+	assert.equal(select(tree).props.value, 'inherit', 'a provider with no override shows the global policy');
+	select(tree).props.onChange({ target: { value: 'off' } });
+	tree = renderAgain(entry.component, props);
+	assert.equal(select(tree).props.value, 'off');
+	saveButton(tree).props.onClick();
+	await tick();
+	assert.deepEqual(mutations[1], [{ op: 'set', path: ['providers', 'local', 'summarizationEffort'], value: 'off' }]);
+});
+
 test('the fallback chain is shown in order and reordered without a round trip', async () => {
 	// The chain's order *is* its meaning (strongest free first, paid last), so the
 	// card has to show the order and change it. The host resolves the chain through
@@ -739,7 +763,7 @@ test('the panel edits the same patch entry id the engine reads first', async () 
 
 test('the badge reports the resolved policy and the token budget it maps to', async () => {
 	const policy = {
-		value: { auto: true, default: { threshold: 0.2, retain: 0.08, summarizationModel: 'auto' } },
+		value: { auto: true, default: { threshold: 0.2, retain: 0.08, summarizationModel: 'auto', summarizationEffort: 'inherit' } },
 		user: { default: { threshold: 0.2, retain: 0.08 } },
 	};
 	const pressure = { pressureTokens: 40_000, contextWindow: 1_000_000 };
@@ -772,6 +796,7 @@ test('the badge reports the resolved policy and the token budget it maps to', as
 	disclosure.props.onClick();
 	tree = renderAgain(badge.component, props);
 	const expanded = text(tree);
+	assert.match(expanded, /pEffortInherit/);
 	assert.match(expanded, /pLayerDefault/);
 	assert.match(expanded, /pUser/);
 	assert.match(expanded, /pLayerEngine/);
@@ -1195,7 +1220,8 @@ test('the route layer the composition declares is selectable and removable in on
 
 	removeButton(tree).props.onClick();
 	await tick();
-	assert.equal(mutations[0].length, 10, 'removing a layer clears every field it can carry');
+	assert.equal(mutations[0].length, 11, 'removing a layer clears every field it can carry');
+	assert.ok(mutations[0].some((op) => op.path[2] === 'summarizationEffort'));
 	assert.ok(
 		mutations[0].every((op) => op.op === 'unset' && op.path[0] === 'providers' && op.path[1] === 'gateway-b'),
 		'and only unsets this route\'s keys',
