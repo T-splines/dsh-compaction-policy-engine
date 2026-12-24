@@ -184,6 +184,33 @@ test('a card save reaches the running engine without a restart', async () => {
 	}
 });
 
+test('the engine and settings loader schemas accept both summary modes without filling missing layers', () => {
+	for (const { Config } of [CompactionControlEngine, CompactionControlSettings]) {
+		const config = plainConfig(Config({
+			default: { summarizationEffort: 'inherit' },
+			providers: { local: { summarizationEffort: 'off' } },
+			models: [{ provider: 'local', model: 'chat' }],
+		}));
+		assert.equal(config.default.summarizationEffort, 'inherit');
+		assert.equal(config.providers.local.summarizationEffort, 'off');
+		assert.equal(config.models[0].summarizationEffort, undefined);
+		assert.throws(() => Config({ default: { summarizationEffort: 'high' } }), /summarizationEffort/);
+	}
+});
+
+test('summary effort can be set and cleared through the live companion', async () => {
+	const document = { value: { default: { summarizationEffort: 'inherit' } } };
+	const engine = await engineWith(document);
+	const target = { provider: 'local', model: 'chat' };
+	try {
+		assert.equal(engine.policyFor(target).summarizationEffort, 'inherit');
+		document.value = { default: {} };
+		assert.equal(engine.policyFor(target).summarizationEffort, 'off');
+	} finally {
+		dispose(engine);
+	}
+});
+
 test('the engine reports the policy it actually applies', async () => {
 	// The card and the badge show what the engine resolved, so "configured but
 	// not delivered" is a visible state instead of a session that quietly grows.

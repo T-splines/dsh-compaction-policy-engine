@@ -255,6 +255,7 @@ compaction-control:
     threshold: 0.8            # compact at this fraction of the window
     retain: 0.16              # keep this tail fraction; must be < threshold
     summarizationModel: auto  # auto = the session's current route, or "provider/model"
+    summarizationEffort: "off" # set to inherit to use DSH's summary defaults
     summarizationFallback: [] # ordered "provider/model" routes to try after the primary
     headroomTokens: 65536     # keep this much free below the threshold
     maxTokens: 8192           # summary length cap
@@ -296,11 +297,18 @@ Every field below is valid in `default`, a `providers{}` layer, or a `models[]` 
 | field | default | meaning |
 |:--|:--|:--|
 | `summarizationModel` | `auto` | `auto` reuses the session's routed model; or an explicit `provider/model` |
+| `summarizationEffort` | `"off"` | `"off"` disables thinking when supported. `inherit` uses DSH's summary defaults. |
 | `summarizationFallback` | `[]` | ordered `provider/model` routes tried when the primary summarizer fails |
 | `headroomTokens` | `65536` (official default) | tokens kept free below the threshold so the summary has room to be smaller |
 | `maxTokens` | official default | cap on the generated summary length |
 | `compactionRetries` | `1` | extra summarization attempts when pressure remains |
 | `maxOverflowRetries` | `1` | retries after a confirmed context-window overflow; `0` disables recovery |
+
+Choose **Use DSH defaults** under **Summary thinking** or set `summarizationEffort: inherit`
+to preserve the `reasoningEffort` in DSH's summary request. If DSH omits it, the plugin
+leaves it out so the model adapter can decide. This applies to both primary and fallback
+summaries. The plugin does not copy the chat's reasoning level. Reset the field to use
+the policy from the next layer.
 
 `auto` is a root-level switch, not a layer field: `false` disables automatic compaction while
 manual `/compact` still works.

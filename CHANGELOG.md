@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- 新增分层配置 `summarizationEffort: inherit`，让主摘要和备用模型沿用 DSH 的推理设置。默认仍为 `"off"`。设置面板和会话徽标同步显示所选策略。
+- Added `summarizationEffort: inherit` to preserve DSH's reasoning settings for primary and fallback summaries. The default remains `"off"`. The settings card and session badge show the selected policy.
+
 ## [0.5.24] - 2026-12-14
 
 ### 兼容与修复

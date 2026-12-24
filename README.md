@@ -255,6 +255,7 @@ compaction-control:
     threshold: 0.8            # 到达窗口的这个比例就压
     retain: 0.16              # 原样保留的尾部比例，必须小于 threshold
     summarizationModel: auto  # auto = 用会话当前路由的模型，或 "provider/model"
+    summarizationEffort: "off" # 改为 inherit 即可沿用 DSH 的摘要推理设置
     summarizationFallback: [] # 主摘要失败后按序尝试的 "provider/model" 路由
     headroomTokens: 65536     # 阈值下方预留的空间
     maxTokens: 8192           # 摘要长度上限
@@ -292,11 +293,17 @@ compaction-control:
 | 字段 | 默认值 | 含义 |
 |:--|:--|:--|
 | `summarizationModel` | `auto` | `auto` 复用语会话当前路由；也可写明确的 `provider/model` |
+| `summarizationEffort` | `"off"` | `"off"` 在模型支持时关闭摘要思考，`inherit` 沿用 DSH 的摘要推理设置 |
 | `summarizationFallback` | `[]` | 主摘要失败后按序尝试的 `provider/model` 路由 |
 | `headroomTokens` | `65536`（官方默认） | 阈值下方预留的 token，给摘要留出比被压区间更小的空间 |
 | `maxTokens` | 官方默认 | 生成摘要的长度上限 |
 | `compactionRetries` | `1` | 压力仍高于阈值时的额外摘要尝试 |
 | `maxOverflowRetries` | `1` | 确认上下文溢出后的重试次数；`0` 关闭恢复 |
+
+在「摘要思考」中选择「沿用 DSH 默认行为」，或设置 `summarizationEffort: inherit`，
+插件就会保留 DSH 摘要请求原有的 `reasoningEffort`。如果 DSH 省略该字段，插件也会省略，
+由模型适配器决定是否思考。该策略同时适用于主摘要模型和备用模型，不会复制聊天时选择的推理强度。
+重置该字段后，当前层会重新沿用上层策略。
 
 `auto` 是根级开关，不是层字段：设为 `false` 只关闭自动压缩，手动 `/compact` 仍然可用。
 

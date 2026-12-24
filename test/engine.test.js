@@ -353,7 +353,7 @@ test('fakeAgent documents the target-resolution contract the engine reads', () =
 	assert.deepEqual(agent.session.requestHeader().config, TARGET);
 });
 
-// ── summarization thinking (fixed to the route's off level) ────────────────
+// ── summarization thinking ─────────────────────────────────────────────────
 
 test('resolveEffort picks the declared off level, and nothing when absent', async () => {
 	const { engine, ctx } = makeEngine({});
@@ -383,6 +383,35 @@ test('resolveEffort picks the declared off level, and nothing when absent', asyn
 	assert.equal(await engine.resolveEffort(undefined, undefined), undefined, 'no route, no effort');
 });
 
+test('inherit leaves the parent summary request untouched, including fallback attempts', async () => {
+	for (const fallback of [[], ['backup/second']]) {
+		const { engine, ctx } = makeEngine({
+			default: { summarizationModel: 'local/first', summarizationFallback: fallback },
+			models: [{ ...TARGET, summarizationEffort: 'inherit' }],
+		});
+		const calls = [];
+		ctx.llm = {
+			resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'off' }, { id: 'high' }] } }),
+			async *stream(options) {
+				calls.push(options);
+				if (fallback.length && options.model === 'first') {
+					yield { type: 'finish', reason: { kind: 'error', failure: { message: 'rate limited' } } };
+					return;
+				}
+				yield { type: 'block-end', block: { type: 'text', text: 'Summary' } };
+				yield { type: 'finish', reason: { kind: 'stop' } };
+			},
+		};
+		const agent = fakeAgent(TARGET.provider, TARGET.model);
+		agent.options.reasoningEffort = 'high';
+		const result = await engine.summarize({ messages: [] }, agent);
+		assert.deepEqual(calls.map(({ provider, model }) => provider + '/' + model), ['local/first', ...fallback]);
+		assert.equal(result.model, calls.at(-1).model);
+		for (const call of calls) assert.equal('reasoningEffort' in call, false);
+		assert.equal(engine._reportedThinkingControl.size, 0, 'no off-level diagnostic when DSH controls thinking');
+	}
+});
+
 test('summarize sends the off effort to the llm seam', async () => {
 	const { engine, ctx } = makeEngine({ default: { summarizationModel: 'local/model-g' } });
 	const calls = [];
@@ -402,7 +431,7 @@ test('summarize sends the off effort to the llm seam', async () => {
 
 	assert.equal(calls.length, 1, 'the summary reached the llm seam');
 	assert.equal(calls[0].provider, 'local', 'the explicit summarization route is used');
-	assert.equal(calls[0].reasoningEffort, 'off', '★ summarizing never thinks');
+	assert.equal(calls[0].reasoningEffort, 'off', 'the default requests off when available');
 	assert.equal(ctx.llm, llm, 'the live context is never touched');
 });
 
