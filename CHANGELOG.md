@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.25] - 2027-01-01
+
+### 兼容与修复
+
+- **兼容 DSH `0.4.0`（基于 `0.4.0-rc.2` 实测）**：
+  - 将 `engines.dsh` 与 `peerDependencies["@deepseek-ai/dsh-compaction-basic"]` 的上限放宽至 `<0.4.1-0`（覆盖 `0.4.0-rc.2` 及 `0.4.0` 正式版，并在未验证的 `0.4.1-alpha.1` 分支前安全截断）。
+  - **修复 DSH `0.4.0-rc.2` 启动失败（`BasicCompactionConfig: unknown key "compactionRetries"`）**：`0.4.0-rc.2` 的 `@deepseek-ai/dsh-compaction-basic` 移除了 `compactionRetries` 配置键并执行严格键校验。`lib/index.js` 新增 `filterParentConfig()`，在传入 `super(ctx, ...)`、`buildParentConfig()` 与 `baselineParentConfig()` 前按当前宿主 `BasicCompactionEngine.Config.dict` 过滤未声明的键，保持 `0.2.x` / `0.3.x` 向后兼容的同时平滑适配 `0.4.0-rc.2`。
+- **验证**：新增 `filterParentConfig` 回归单测，全部 **256/256** 单元测试与 **6/6** 隔离 DSH `0.4.0-rc.2` E2E 场景（含 V4 会话冷读门禁 1 份日志 0 损坏）全部通过。
+
+### Compatibility & Fixes (English Summary)
+
+- **DSH `0.4.0` compatibility (`0.4.0-rc.2`)**:
+  - Widened `engines.dsh` and `@deepseek-ai/dsh-compaction-basic` peer ranges to `>=0.2.1-0 <0.4.1-0` (covering `0.4.0-rc.2` through `0.4.0` final while capping before `0.4.1-alpha.1`).
+  - **Fixed startup crash on DSH `0.4.0-rc.2` (`BasicCompactionConfig: unknown key "compactionRetries"`)**: `@deepseek-ai/dsh-compaction-basic` `0.4.0-rc.2` removed `compactionRetries` under strict `validateKeys`. Added `filterParentConfig()` in `lib/index.js` to filter parent config keys against `BasicCompactionEngine.Config.dict` before passing them to `super(ctx, ...)`, `buildParentConfig()`, and `baselineParentConfig()`, preserving `0.2.x`/`0.3.x` compatibility while fixing `0.4.0-rc.2`.
+- **Verification**: Added a `filterParentConfig` regression unit test; all **256/256** unit tests and **6/6** isolated DSH `0.4.0-rc.2` E2E scenarios (including V4 cold-read gate: 1 log, 0 corrupt) pass cleanly.
+
 ## [0.5.24] - 2026-12-14
 
 ### 兼容与修复
