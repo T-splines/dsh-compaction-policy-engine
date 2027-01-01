@@ -24,7 +24,7 @@ import { join } from 'node:path';
 
 import { Context } from '@deepseek-ai/cordis';
 
-import { CompactionConfigError, CompactionControlEngine } from '../lib/index.js';
+import { CompactionConfigError, CompactionControlEngine, filterParentConfig } from '../lib/index.js';
 
 // The engine reads this plugin's section straight out of `settings.yaml` (see
 // lib/settings-file.js — the injected settings path never reached a preset-plane
@@ -893,4 +893,25 @@ test('compactIfNeeded with undefined target uses baseline config instead of inhe
 		engine._patchFileWatcher?.();
 		engine._settingsFileWatcher?.();
 	}
+});
+
+test('filterParentConfig drops keys removed from newer BasicCompactionEngine schemas (DSH 0.4.0-rc.2)', () => {
+	const input = {
+		thresholdRatio: 0.42,
+		retainRatio: 0.08,
+		maxTokens: 8192,
+		compactionRetries: 1,
+		maxOverflowRetries: 1,
+		auto: true,
+	};
+	const v04Dict = { thresholdRatio: {}, retainRatio: {}, maxTokens: {}, maxOverflowRetries: {}, auto: {} };
+	assert.deepEqual(filterParentConfig(input, v04Dict), {
+		thresholdRatio: 0.42,
+		retainRatio: 0.08,
+		maxTokens: 8192,
+		maxOverflowRetries: 1,
+		auto: true,
+	});
+	const v03Dict = { ...v04Dict, compactionRetries: {} };
+	assert.deepEqual(filterParentConfig(input, v03Dict), input);
 });
