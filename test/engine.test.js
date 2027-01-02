@@ -645,7 +645,15 @@ test('applyPolicy keeps the parent\'s own resolved fields, so the pressure gate 
 	const { engine } = makeEngine({ default: { threshold: 0.6, retain: 0.1 } });
 	engine.applyPolicy(TARGET, 1_000_000);
 
-	assert.equal(engine.config.headroomTokens, 32768, 'the parent default survives the rebuild');
+	assert.ok(
+		Number.isFinite(engine.config.headroomTokens) && engine.config.headroomTokens > 0,
+		'the parent default headroomTokens is a positive finite number',
+	);
+	assert.equal(
+		engine.config.headroomTokens,
+		engine._parentDefaults.headroomTokens,
+		'the parent default survives the rebuild',
+	);
 
 	// The parent's own arithmetic (`resolveCompactSpec` in compaction-basic), so the
 	// assertion is about the number the gate really compares.
