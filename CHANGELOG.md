@@ -4,6 +4,35 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2027-01-02
+
+### 重大升级（全面释放 DSH `0.4.0` 压缩引擎能力）
+
+- **双保留模式：`<recent-messages>` 近期引用模式 vs 经典尾部原文模式**：
+  - 紧跟 DSH `0.4.0` 压缩引擎重大重构，默认切换至 `<recent-messages>` 近期引用模式（`retainTail: false`），并完整暴露 `quoteRatio`（默认 `0.16`）、`quoteTokens`（默认 `32768`）、`quoteBeforeSummary`、`includeFailedToolCalls`；
+  - 保留经典尾部原文模式（`retainTail: true` + `retain` / `retainTokens`），支持**智能向后推断**（显式 `retainTail` > 引用字段自动判 `false` > 旧配置含 `retain`/`retainTokens` 自动判 `true` > 默认 `false`），老配置升级零破坏；
+  - 同步对齐 DSH `0.4.0` 引擎基线默认参数（`threshold: 0.9`、`maxTokens: 65536`、`headroomTokens: 32768`），出厂补丁 `cordis.patch.yml` 默认 `threshold: 0.42`、`retainTail: false`、`quoteRatio: 0.16`、`quoteTokens: 32768`。
+- **摘要模型直连官方辅助模型（`summarizationModel: "auxiliary"`）**：
+  - 摘要模型选择器新增 `auxiliary` 选项，运行时优先通过 DSH `0.4.0` `ctx.get('auxiliaryModel').select(...)` 动态解析官方辅助模型，并与 `summarizationFallback` 自动去重回退。
+- **全面暴露 DSH `0.4.0` 高级调优参数与严格校验**：
+  - 新增 `minSummaryTokens`（默认 `16384`，校验 `<= maxTokens`）、`maxSummaryOmissions`（默认 `3`）、`maxPressureFailures`（默认 `3`，保留旧键 `compactionRetries` 作为软别名兼容）、`summaryToolResultLimits`（校验 `headChars + 39 + tailChars <= thresholdChars`）。
+- **设置面板与会话徽标升级**：
+  - 设置卡片新增双保留模式切换、按模式动态展示字段、`auxiliary` 摘要模型选项、折叠式「高级参数（DSH 0.4.0）」抽屉，修复 `resolvedRetainTail` 继承基线层逻辑，并在卡片底部增加一行克制的 GitHub Star / Issue 链接；
+  - 会话头徽标同步展示引用模式预算与 `auxiliary` 摘要模型标签。
+- **兼容范围与验证**：
+  - `engines.dsh` 与 `peerDependencies["@deepseek-ai/dsh-compaction-basic"]` 升级为 `>=0.4.0-0 <0.4.1-0`（如需 DSH `0.2.x` / `0.3.x` 请继续使用 `0.5.25`）。
+  - 新增 `test/v04.test.js` 6 条 0.4.0 专项单测，全部 **262/262** 单元测试与 **6/6** 隔离 DSH `0.4.0-rc.2` E2E 场景（含 V4 会话冷读门禁 0 损坏）通过。
+
+> 如果这个插件让你的长会话体验更顺畅，欢迎来 [GitHub](https://github.com/T-splines/dsh-compaction-policy-engine) 点个 ⭐ Star 支持一下；遇到问题或有新想法也欢迎随时 [提 Issue](https://github.com/T-splines/dsh-compaction-policy-engine/issues)。
+
+### Major Upgrade — Full DSH `0.4.0` Compaction Engine Support (English Summary)
+
+- **Dual retention modes (`<recent-messages>` quote mode vs classic verbatim tail)**: Exposes DSH `0.4.0`'s quote mode (`retainTail: false`, `quoteRatio: 0.16`, `quoteTokens: 32768`, `quoteBeforeSummary`, `includeFailedToolCalls`) alongside classic verbatim tail (`retainTail: true`) with smart legacy inference. Updated engine baseline defaults to match DSH `0.4.0` (`threshold: 0.9`, `maxTokens: 65536`, `headroomTokens: 32768`) and factory patch defaults to `threshold: 0.42`, `retainTail: false`, `quoteRatio: 0.16`, `quoteTokens: 32768`.
+- **First-class `auxiliary` summarization model**: Added `summarizationModel: "auxiliary"` wired to DSH `0.4.0`'s `auxiliaryModel.select(...)` with fallback deduplication.
+- **DSH `0.4.0` advanced parameters & validation**: Added `minSummaryTokens`, `maxSummaryOmissions`, `maxPressureFailures` (keeping `compactionRetries` as a soft alias), and `summaryToolResultLimits` in policy resolution and a collapsible Advanced drawer in the settings card.
+- **Compatibility & verification**: Updated `engines.dsh` and peer dependency ranges to `>=0.4.0-0 <0.4.1-0` (use `0.5.25` for DSH `0.2.x`/`0.3.x`). All **262/262** unit tests and **6/6** isolated DSH `0.4.0-rc.2` E2E scenarios (V4 cold-read gate: 0 corrupt) pass.
+- Enjoying this plugin? A ⭐ Star on [GitHub](https://github.com/T-splines/dsh-compaction-policy-engine) or feedback via [Issues](https://github.com/T-splines/dsh-compaction-policy-engine/issues) is always welcome!
+
 ## [0.5.25] - 2027-01-01
 
 ### 兼容与修复
