@@ -142,7 +142,7 @@ test('the plugin declares its own config schema rather than inheriting the paren
 	assert.equal(defaults.auto, undefined, 'the volatile root field keeps its key while unset');
 	assert.deepEqual(
 		Object.keys(defaults.default).sort(),
-		['summarizationFallback'],
+		['summarizationFallback', 'summaryToolResultLimits'],
 		'the default layer carries only this plugin\'s own defaults',
 	);
 	assert.deepEqual(CompactionControlEngine.inject, BasicCompactionEngine.inject);
@@ -551,7 +551,7 @@ test('a budget stated in both units keeps the token form and says which one it d
 test('the gate path resolves the window itself and installs the token policy', async () => {
 	const { engine, ctx } = makeEngine({ default: { thresholdTokens: 200_000, retainTokens: 80_000 } });
 	ctx.llm = llmWithWindow(1_000_000);
-	assert.equal(engine.config.thresholdRatio, 0.8, '构造后先是最初的基线（默认比例）');
+	assert.equal(engine.config.thresholdRatio, 0.9, '构造后先是最初的基线（默认比例）');
 
 	// The bare context has no tokenMeter/sessions, so the parent throws later;
 	// what is under test is that the policy was installed before it got there.
@@ -645,7 +645,7 @@ test('applyPolicy keeps the parent\'s own resolved fields, so the pressure gate 
 	const { engine } = makeEngine({ default: { threshold: 0.6, retain: 0.1 } });
 	engine.applyPolicy(TARGET, 1_000_000);
 
-	assert.equal(engine.config.headroomTokens, 65536, 'the parent default survives the rebuild');
+	assert.equal(engine.config.headroomTokens, 32768, 'the parent default survives the rebuild');
 
 	// The parent's own arithmetic (`resolveCompactSpec` in compaction-basic), so the
 	// assertion is about the number the gate really compares.

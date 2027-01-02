@@ -78,13 +78,19 @@ A model can override `threshold` while still inheriting `retain`, `maxTokens`,
   "I think my context is nearly full" refusal loop observed in long sessions.
 - **Manual `/compact` is durable.** A client disconnect or reconnect does not kill a 20–40 s
   compaction transaction; the command reports the real reason when it cannot start.
-- **Tested.** 239 `node --test` cases across 15 files, including a real-bundle client
-  evaluation, policy resolution, unit conversion, patch-file parsing and manual-compaction
-  retention.
+- **Full DSH `0.4.0` compaction engine support.** Native `<recent-messages>` quote mode
+  (`retainTail: false`, with `quoteRatio` / `quoteTokens` / `quoteBeforeSummary` /
+  `includeFailedToolCalls`) alongside classic verbatim tail retention (`retainTail: true`);
+  first-class `summarizationModel: auxiliary` routing to DSH's official auxiliary model;
+  and a collapsible Advanced (DSH 0.4.0) drawer exposing `minSummaryTokens`,
+  `maxSummaryOmissions`, `maxPressureFailures`, and `summaryToolResultLimits`.
+- **Tested.** 262 `node --test` cases across 16 files, including real-bundle client
+  evaluation, DSH 0.4.0 quote mode & auxiliary routing, policy resolution, unit conversion,
+  patch-file parsing, and manual-compaction retention.
 
 ## Install and mount
 
-Requirements: DSH `0.2.1-rc.x` / `0.2.2-rc.x`, Node.js 20+.
+Requirements: DSH `0.4.0` (`>=0.4.0-0 <0.4.1-0`), Node.js 20+.
 
 ### From npm
 
@@ -252,13 +258,17 @@ read, in this format.
 compaction-control:
   # global layer
   default:
-    threshold: 0.8            # compact at this fraction of the window
-    retain: 0.16              # keep this tail fraction; must be < threshold
-    summarizationModel: auto  # auto = the session's current route, or "provider/model"
+    threshold: 0.42           # factory patch default 0.42 (DSH 0.4.0 baseline: 0.9)
+    retainTail: false         # false = DSH 0.4.0 <recent-messages> quote mode; true = classic verbatim tail
+    quoteRatio: 0.16          # quote mode: fraction of window for recent-message quotes
+    quoteTokens: 32768        # quote mode: absolute token cap for recent-message quotes
+    summarizationModel: auto  # auto = current route | auxiliary = official auxiliary model | "provider/model"
     summarizationFallback: [] # ordered "provider/model" routes to try after the primary
-    headroomTokens: 65536     # keep this much free below the threshold
-    maxTokens: 8192           # summary length cap
-    compactionRetries: 1
+    headroomTokens: 32768     # keep this much free below the threshold (DSH 0.4.0 default)
+    maxTokens: 65536          # summary length cap (DSH 0.4.0 default)
+    minSummaryTokens: 16384   # minimum summary budget (must be <= maxTokens)
+    maxSummaryOmissions: 3    # retries for omitted summary sections
+    maxPressureFailures: 3    # extra attempts when pressure remains (legacy alias: compactionRetries)
     maxOverflowRetries: 1
 
   # per-provider override (provider names come from the llm config)
@@ -276,6 +286,11 @@ compaction-control:
   auto: true
 ```
 
+### Two retention modes (DSH 0.4.0)
+
+- **Recent-messages quote mode (`retainTail: false`, default in 0.6.0)**: follows DSH 0.4.0's new engine by attaching `<recent-messages>` excerpts to the summary, controlled by `quoteRatio` (`0.16`), `quoteTokens` (`32768`), `quoteBeforeSummary`, and `includeFailedToolCalls`.
+- **Classic verbatim tail mode (`retainTail: true`)**: keeps verbatim tail messages controlled by `retain` / `retainTokens`. Legacy configs that set `retain` or `retainTokens` without an explicit `retainTail` automatically infer `retainTail: true`.
+
 ### Two units per budget field
 
 Each budget field has a ratio form and an absolute-token form. Use **one form per layer**:
@@ -283,7 +298,7 @@ Each budget field has a ratio form and an absolute-token form. Use **one form pe
 | ratio (of the window) | absolute tokens | meaning |
 |:--|:--|:--|
 | `threshold` | `thresholdTokens` | compact when reached |
-| `retain` | `retainTokens` | keep this much recent content |
+| `retain` | `retainTokens` | keep this much recent content (classic tail mode) |
 
 If both forms appear in the same layer, the token form wins and a `[compaction] WARNING`
 names the shadowed key. The whole section is not rejected, because the panel naturally
@@ -295,12 +310,15 @@ Every field below is valid in `default`, a `providers{}` layer, or a `models[]` 
 
 | field | default | meaning |
 |:--|:--|:--|
-| `summarizationModel` | `auto` | `auto` reuses the session's routed model; or an explicit `provider/model` |
+| `summarizationModel` | `auto` | `auto` reuses the session's routed model; `auxiliary` uses DSH 0.4.0's official auxiliary model; or an explicit `provider/model` |
 | `summarizationFallback` | `[]` | ordered `provider/model` routes tried when the primary summarizer fails |
-| `headroomTokens` | `65536` (official default) | tokens kept free below the threshold so the summary has room to be smaller |
-| `maxTokens` | official default | cap on the generated summary length |
-| `compactionRetries` | `1` | extra summarization attempts when pressure remains |
+| `headroomTokens` | `32768` (0.4.0 default) | tokens kept free below the threshold so the summary has room to be smaller |
+| `maxTokens` | `65536` (0.4.0 default) | cap on the generated summary length |
+| `minSummaryTokens` | `16384` | minimum summary token budget (must be `<= maxTokens`) |
+| `maxSummaryOmissions` | `3` | retry budget for omitted summary sections |
+| `maxPressureFailures` | `3` | extra summarization attempts when pressure remains (legacy alias `compactionRetries`) |
 | `maxOverflowRetries` | `1` | retries after a confirmed context-window overflow; `0` disables recovery |
+| `summaryToolResultLimits` | official default | truncation limits for tool results fed to summarization (`headChars + 39 + tailChars <= thresholdChars`) |
 
 `auto` is a root-level switch, not a layer field: `false` disables automatic compaction while
 manual `/compact` still works.
@@ -328,15 +346,13 @@ a warning, not a load failure.
 Models page footer → **Compaction policy** card:
 
 - choose the layer: global default or a provider route;
-- edit each budget field; the number's shape is the unit (`0.2` ratio, `200000` tokens);
-  mixed/invalid values are marked and saving is disabled;
-- switch units without leaving both keys in the document (the replaced key is `unset` in the
-  same operation);
-- add/remove a provider override; removal unsets every field in the user layer, including
-  fields the card does not render;
-- the session header badge shows the current trigger point (`ratio · tokens`), the layer
-  that supplied it (`models[]` / `providers{}` / `default` / engine default), the estimated
-  compactable space, and the route that wrote the last summary.
+- switch between **Recent-messages quote mode** and **Classic verbatim tail mode**, showing `quoteRatio` / `quoteTokens` or `retain` / `retainTokens` accordingly;
+- pick `auto` (current route), `auxiliary` (DSH 0.4.0 official auxiliary model), or an explicit `provider/model` for summarization;
+- expand the collapsible **Advanced (DSH 0.4.0)** drawer to tune `minSummaryTokens`, `maxSummaryOmissions`, `maxPressureFailures`, `quoteBeforeSummary`, and `includeFailedToolCalls`;
+- edit each budget field; the number's shape is the unit (`0.2` ratio, `200000` tokens); mixed/invalid values are marked and saving is disabled;
+- switch units without leaving both keys in the document (the replaced key is `unset` in the same operation);
+- add/remove a provider override; removal unsets every field in the user layer, including fields the card does not render;
+- the session header badge shows the current trigger point (`ratio · tokens`), quote/tail budget, the layer that supplied it (`models[]` / `providers{}` / `default` / engine default), and the route that wrote the last summary.
 
 `models[]` remains hand-edited in `settings.yaml`: the settings writer treats arrays as
 whole-value replacements, so a list editor would rewrite the whole table on every keystroke.
@@ -369,8 +385,10 @@ the deployed policy.
 npm test
 ```
 
-239 cases across 15 files, including:
+262 cases across 16 files, including:
 
+- `v04.test.js` — DSH `0.4.0` quote mode, smart `retainTail` inference, `auxiliary` model
+  selection & fallback deduplication, advanced parameter validation, and isolated `DSH_HOME` checks;
 - `manual-compaction.test.js` — gate retry, UI signal abort, real failures, honest messages,
   and a contract assertion against the installed official package;
 - `context-policy.test.js` — prompt registration and absence without a `systemPrompt` service;
@@ -383,11 +401,10 @@ npm test
 - `fallback.test.js`, `patch-file.test.js`, `settings.test.js`, `summary-prefix.test.js`,
   `unstated-threshold.test.js` — summarizer fallback, patch entry shapes, settings merge,
   summary framing and the unstated-threshold warning;
-- `client-policy.test.js` / `client.test.js` — panel calculations, unit switching, provider
+- `client-policy.test.js` / `client.test.js` — panel calculations, dual retention modes, advanced drawer, unit switching, provider
   layers, session badge, illegal value blocking, inline bundle consistency, the engine
   report line (tokens first when both units exist), the preset-takeover line;
-- `presets.test.js` — the takeover as a pure transform (all four 0.2.2 preset shapes,
-  `!!js` nodes, already ours, non-isolated group, stock row with config), a fake loader
+- `presets.test.js` — the takeover as a pure transform, `!!js` nodes, already ours, non-isolated group, stock row with config, a fake loader
   updated once and idempotently, a tree that never settles, the `loader/patch-context`
   hook re-making the swap on re-sync, `reapply()`;
 - `realm-deferral.test.js` — the host-plane engine standing down for a realm policy engine
@@ -402,9 +419,9 @@ assumed:
 
 | Platform | Version | Result | How |
 |:--|:--|:--|:--|
-| macOS | 26.12.1 arm64 | ✅ 239/239 | full `npm test` on the machine (2026-12-01, 0.5.18) |
-| Windows | 11 22631 x64 | ✅ 239/239 | full run on real hardware, desktop runtime node 24.21 + pnpm (2026-12-01, 0.5.18) |
-| Linux | ubuntu-latest x64 | ✅ 239/239 | GitHub Actions (Node 20 / 22, 0.5.18) |
+| macOS | arm64 | ✅ 262/262 + 6/6 E2E | full `npm test` & isolated DSH `0.4.0-rc.2` E2E with V4 cold-read gate (0.6.0) |
+| Windows | 11 22631 x64 | ✅ 239/239 | full run on real hardware, desktop runtime node 24.21 + pnpm (0.5.18) |
+| Linux | ubuntu-latest x64 | ✅ CI | GitHub Actions (Node 20 / 22) |
 
 The Windows row was added on 2026-11-25, when CI ran `ubuntu-latest` only and most
 users were on Windows. The first real Windows run found two Windows-only failures (POSIX path assertions,
@@ -438,7 +455,7 @@ actually falls back below the threshold afterwards. See [e2e/README.md](e2e/READ
 
 ## Compatibility and migration
 
-- DSH `0.2.1-rc.x` / `0.2.2-rc.x` (`engines.dsh`: `>=0.2.1-0 <0.3.0-0`), Node.js 20+.
+- DSH `0.4.0` (`engines.dsh`: `>=0.4.0-0 <0.4.1-0`), Node.js 20+. For DSH `0.2.x` / `0.3.x`, use `0.5.25`.
 - **Renamed from `dsh-compaction-control` in 0.5.0.** Entry ids are unchanged:
   `compaction-control` (engine), `compaction-control-settings` (companion), and the
   `compaction-control:` settings namespace. Update the `name:` fields in your profile/preset
@@ -446,13 +463,12 @@ actually falls back below the threshold afterwards. See [e2e/README.md](e2e/READ
 - The engine is still a subclass of the official `BasicCompactionEngine`; no `node_modules`
   patch is required.
 
-## Reporting a problem
+## Feedback & Support
 
-Open an issue — no need to work out first whether it is your configuration:
+If this plugin helps your workflow, a ⭐ Star on [GitHub](https://github.com/T-splines/dsh-compaction-policy-engine) is always appreciated! Found a bug or have a suggestion? Open an issue — no need to work out first whether it is your configuration:
 
 - 🐞 **[Bug report](https://github.com/T-splines/dsh-compaction-policy-engine/issues/new?template=bug_report.yml)**
-  — wrong behaviour, a crash, a chain that should have fallen back and did not, a
-  breaker that never recovers.
+  — wrong behaviour, a crash, a chain that should have fallen back and did not, or unexpected compaction triggers.
 - ❓ **[Config question](https://github.com/T-splines/dsh-compaction-policy-engine/issues/new?template=config_question.yml)**
   — it runs, but does not do what you configured.
 

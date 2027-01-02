@@ -127,7 +127,7 @@ test('an engine without a companion row stays usable and keeps its composition',
 	try {
 		assert.equal(engine.livePolicy(), undefined);
 		assert.equal(engine._fileOrigin, 'composition');
-		assert.equal(engine.policyFor({ provider: 'fallback', model: 'auto' }, 1_000_000).thresholdRatio, 0.8);
+		assert.equal(engine.policyFor({ provider: 'fallback', model: 'auto' }, 1_000_000).thresholdRatio, 0.9);
 	} finally {
 		dispose(engine);
 	}

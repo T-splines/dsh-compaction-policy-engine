@@ -125,6 +125,8 @@ const server = createServer(async (req, res) => {
 						? lastMsg.content.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n')
 						: '';
 			const isSummarization =
+				lastText.includes('CONTEXT CHECKPOINT COMPACTION') ||
+				lastText.includes('<compacted-summary>') ||
 				lastText.includes('compaction engine') ||
 				lastText.includes('Condense the conversation ABOVE') ||
 				(typeof maxTokens === 'number' && maxTokens > 0 && maxTokens <= 16384);

@@ -64,12 +64,13 @@ models[]  →  providers{}  →  default
   用量，不得因为自认为「上下文快满了」而停止、缩短或移交工作。
 - **手动 `/compact` 是持久工作。** 客户端断线/重连不会杀死一次 20–40 秒的压缩事务；无法开始
   时如实报告原因，不把空锁说成「已有压缩在跑」。
-- **有测试。** 239 个 `node --test` 用例，分布在 15 个文件，覆盖真实 bundle 渲染、三层解析、
-  单位换算、补丁文件解析和手动压缩保留量。
+- **全面释放 DSH `0.4.0` 压缩引擎能力。** 原生支持 `<recent-messages>` 近期引用模式（`retainTail: false`，可配 `quoteRatio` / `quoteTokens` / `quoteBeforeSummary` / `includeFailedToolCalls`）与经典尾部原文保留模式（`retainTail: true`）双模式切换；摘要模型支持直连官方辅助模型（`summarizationModel: auxiliary`）；并在折叠高级区暴露 `minSummaryTokens`、`maxSummaryOmissions`、`maxPressureFailures`、`summaryToolResultLimits` 等全部 0.4.0 调优项。
+- **有测试。** 262 个 `node --test` 用例，分布在 16 个文件，覆盖真实 bundle 渲染、三层解析、
+  DSH 0.4.0 引用模式与辅助模型路由、单位换算、补丁文件解析和手动压缩保留量。
 
 ## 安装与挂载
 
-要求：DSH `0.2.1-rc.x` / `0.2.2-rc.x`、Node.js 20+。
+要求：DSH `0.4.0`（`>=0.4.0-0 <0.4.1-0`）、Node.js 20+。
 
 ### 从 npm 安装
 
@@ -252,13 +253,17 @@ floor(min(W × threshold, W − O − headroomTokens))
 ```yaml
 compaction-control:
   default:
-    threshold: 0.8            # 到达窗口的这个比例就压
-    retain: 0.16              # 原样保留的尾部比例，必须小于 threshold
-    summarizationModel: auto  # auto = 用会话当前路由的模型，或 "provider/model"
+    threshold: 0.42           # 出厂补丁默认 0.42（引擎基线为 DSH 0.4.0 官方默认 0.9）
+    retainTail: false         # false = DSH 0.4.0 <recent-messages> 近期引用模式；true = 经典尾部原文保留
+    quoteRatio: 0.16          # 引用模式：附带近期消息比例
+    quoteTokens: 32768        # 引用模式：近期消息 token 上限
+    summarizationModel: auto  # auto = 当前模型 | auxiliary = 官方辅助模型 | "provider/model"
     summarizationFallback: [] # 主摘要失败后按序尝试的 "provider/model" 路由
-    headroomTokens: 65536     # 阈值下方预留的空间
-    maxTokens: 8192           # 摘要长度上限
-    compactionRetries: 1
+    headroomTokens: 32768     # 阈值下方预留的空间（DSH 0.4.0 默认 32768）
+    maxTokens: 65536          # 摘要长度上限（DSH 0.4.0 默认 65536）
+    minSummaryTokens: 16384   # 摘要最小目标预算（必须 <= maxTokens）
+    maxSummaryOmissions: 3    # 省略段落重试次数
+    maxPressureFailures: 3    # 压缩压力失败重试次数（兼容旧键 compactionRetries）
     maxOverflowRetries: 1
 
   providers:
@@ -273,6 +278,11 @@ compaction-control:
   auto: true
 ```
 
+### 两种保留模式（DSH 0.4.0）
+
+- **近期引用模式（`retainTail: false`，0.6.0 默认）**：跟随 DSH 0.4.0 新引擎，在摘要中附带 `<recent-messages>` 近期对话摘录，通过 `quoteRatio`（默认 `0.16`）、`quoteTokens`（默认 `32768`）、`quoteBeforeSummary`、`includeFailedToolCalls` 精细控制。
+- **经典尾部原文模式（`retainTail: true`）**：原样保留尾部原文对话，按 `retain` / `retainTokens` 控制。若旧配置未显式写 `retainTail` 但写了 `retain` / `retainTokens`，插件会自动推断为 `retainTail: true` 平滑兼容。
+
 ### 两种单位
 
 每个预算字段都有比例与绝对 token 两种写法，**同一层只能写一种**：
@@ -280,7 +290,7 @@ compaction-control:
 | 比例 | 绝对 token | 语义 |
 |:--|:--|:--|
 | `threshold` | `thresholdTokens` | 到达这个量就压 |
-| `retain` | `retainTokens` | 保留最近这么多内容 |
+| `retain` | `retainTokens` | 经典尾部模式保留最近这么多内容 |
 
 同一层两种都写时 token 形式生效，并打一行 `[compaction] WARNING` 点名被遮蔽的键。整段拒绝
 会让面板刚保存的值看起来被静默忽略，所以选择「生效 + 告警」。
@@ -291,12 +301,15 @@ compaction-control:
 
 | 字段 | 默认值 | 含义 |
 |:--|:--|:--|
-| `summarizationModel` | `auto` | `auto` 复用语会话当前路由；也可写明确的 `provider/model` |
+| `summarizationModel` | `auto` | `auto` 复用会话当前路由；`auxiliary` 调用 DSH 0.4.0 官方辅助模型；也可写明确的 `provider/model` |
 | `summarizationFallback` | `[]` | 主摘要失败后按序尝试的 `provider/model` 路由 |
-| `headroomTokens` | `65536`（官方默认） | 阈值下方预留的 token，给摘要留出比被压区间更小的空间 |
-| `maxTokens` | 官方默认 | 生成摘要的长度上限 |
-| `compactionRetries` | `1` | 压力仍高于阈值时的额外摘要尝试 |
+| `headroomTokens` | `32768`（0.4.0 官方默认） | 阈值下方预留的 token，给摘要留出比被压区间更小的空间 |
+| `maxTokens` | `65536`（0.4.0 官方默认） | 生成摘要的长度上限 |
+| `minSummaryTokens` | `16384` | 摘要最小预算下限（须 `<= maxTokens`） |
+| `maxSummaryOmissions` | `3` | 摘要省略段重试上限 |
+| `maxPressureFailures` | `3` | 压力仍高于阈值时的额外摘要尝试（兼容旧键 `compactionRetries`） |
 | `maxOverflowRetries` | `1` | 确认上下文溢出后的重试次数；`0` 关闭恢复 |
+| `summaryToolResultLimits` | 官方默认 | 控制摘要输入中工具结果的截断上限（`headChars + 39 + tailChars <= thresholdChars`） |
 
 `auto` 是根级开关，不是层字段：设为 `false` 只关闭自动压缩，手动 `/compact` 仍然可用。
 
@@ -319,11 +332,13 @@ compaction-control:
 Models 页脚 → **Compaction policy** 卡片：
 
 - 选择层：全局默认或某个供应商路由；
+- 切换**保留模式**（DSH 0.4.0 近期引用模式 vs 经典尾部原文模式），按所选模式动态显示 `quoteRatio` / `quoteTokens` 或 `retain` / `retainTokens`；
+- 摘要模型支持直接选择「跟随当前模型 (`auto`)」、「官方辅助模型 (`auxiliary`)」或指定 `provider/model`；
+- 折叠式**高级参数（DSH 0.4.0）**抽屉：按需展开调整 `minSummaryTokens`、`maxSummaryOmissions`、`maxPressureFailures`、`quoteBeforeSummary`、`includeFailedToolCalls` 等精细参数；
 - 编辑每个预算字段；**数值形状即单位**（`0.2` 比例，`200000` token），非法值标红并禁用保存；
 - 切换单位时在同一批操作里 `unset` 被替换的键，文档不会同时留下两种单位；
 - 新增/移除供应商覆盖；移除会把用户层里的所有字段 unset，包括卡片不渲染的字段；
-- 会话头徽标显示当前触发点（`比例 · token`）、来源层（`models[]` / `providers{}` / `default` /
-  引擎默认）、可压缩空间，以及上一次摘要实际使用的路由。
+- 会话头徽标显示当前触发点（`比例 · token`）、引用/保留预算、来源层（`models[]` / `providers{}` / `default` / 引擎默认），以及上一次摘要实际使用的路由。
 
 `models[]` 仍然只能手写 `settings.yaml`：settings 写入器对数组是整体替换，列表编辑器会在每次
 输入时重写整张表。徽标仍会报告会话命中了 `models[]`。
@@ -350,8 +365,9 @@ Models 页脚 → **Compaction policy** 卡片：
 npm test
 ```
 
-239 个用例，分布在 15 个文件，包括：
+262 个用例，分布在 16 个文件，包括：
 
+- `v04.test.js` — DSH `0.4.0` 近期引用模式、智能 `retainTail` 推断、`auxiliary` 官方辅助模型解析与回退去重、高级参数校验与隔离 `DSH_HOME` 验证；
 - `manual-compaction.test.js` — 闸门重试、UI 信号中断、真实失败、诚实消息，以及对已安装官方包
   的契约断言；
 - `context-policy.test.js` — 提示词段落注册与无服务时的降级；
@@ -362,10 +378,10 @@ npm test
 - `fallback.test.js`、`patch-file.test.js`、`settings.test.js`、`summary-prefix.test.js`、
   `unstated-threshold.test.js` — 摘要回退、补丁 entry 形状、settings 合并、摘要框架与
   未声明阈值告警；
-- `client-policy.test.js` / `client.test.js` — 面板计算、单位切换、供应商层、会话徽标、
+- `client-policy.test.js` / `client.test.js` — 面板计算、双保留模式、高级抽屉、单位切换、供应商层、会话徽标、
   非法值拦截、内联 bundle 一致性、引擎上报行（双单位 token 优先）、预设接管行；
-- `presets.test.js` — 预设接管的纯变换（rc.5 四种形状、`!!js` 节点、已接管、非隔离组、
-  原版带 config）、假 loader 只更新一次且幂等、树不稳定超时仍接管、`loader/patch-context`
+- `presets.test.js` — 预设接管的纯变换、`!!js` 节点、已接管、非隔离组、
+  原版带 config、假 loader 只更新一次且幂等、树不稳定超时仍接管、`loader/patch-context`
   钩子在重新同步时重做替换、`reapply()`；
 - `realm-deferral.test.js` — 宿主平面引擎对 realm 内策略引擎让路（且不测量）、原版/自身/
   无 ctx 不让路、品牌跨模块副本、runtime 的 `preset`/`presets`、接管事件触发重发布、
@@ -377,9 +393,9 @@ npm test
 
 | 平台 | 版本 | 结果 | 验证方式 |
 |:--|:--|:--|:--|
-| macOS | 26.12.1 arm64 | ✅ 239/239 | 本机全量 `npm test`（2026-12-01，0.5.18） |
-| Windows | 11 22631 x64 | ✅ 239/239 | 真机全量，桌面版运行时 node 24.21 + pnpm（2026-12-01，0.5.18） |
-| Linux | ubuntu-latest x64 | ✅ 239/239 | GitHub Actions（Node 20 / 22，0.5.18） |
+| macOS | arm64 | ✅ 262/262 + 6/6 E2E | 本机全量 `npm test` 与隔离 DSH `0.4.0-rc.2` E2E（含 V4 冷读门禁，0.6.0） |
+| Windows | 11 22631 x64 | ✅ 239/239 | 真机全量，桌面版运行时 node 24.21 + pnpm（0.5.18） |
+| Linux | ubuntu-latest x64 | ✅ CI | GitHub Actions（Node 20 / 22） |
 
 Windows 一行是 2026-11-25 才加上的：在那之前 CI 只跑 `ubuntu-latest`，
 而用户主要在 Windows 上用。第一次在真机跑就抓出两个 Windows 独有的测试
@@ -410,19 +426,19 @@ provider 声明很大的 `contextWindow`、用**绝对 token 数**把门槛压�
 
 ## 兼容与迁移
 
-- DSH `0.2.1-rc.x` / `0.2.2-rc.x`（`engines.dsh`：`>=0.2.1-0 <0.3.0-0`）、Node.js 20+。
+- DSH `0.4.0`（`engines.dsh`：`>=0.4.0-0 <0.4.1-0`）、Node.js 20+。如需在 DSH `0.2.x` / `0.3.x` 上使用，请安装 `0.5.25`。
 - **0.5.0 从 `dsh-compaction-control` 改名。** entry id 保持不变：
   `compaction-control`（引擎）、`compaction-control-settings`（companion），以及
   `compaction-control:` 设置命名空间。把 profile/preset 里的 `name:` 改成
   `@magic6/dsh-compaction-policy-engine`（引擎行加 `/engine`）即可。
 - 仍然是官方 `BasicCompactionEngine` 的子类，不需要改 `node_modules`。
 
-## 报告问题
+## 反馈与支持
 
-发现 bug 请直接开 issue —— 不用先确认是不是自己的配置问题，贴上来我们一起看：
+如果这个插件帮到了你，欢迎去 [GitHub 仓库](https://github.com/T-splines/dsh-compaction-policy-engine) 点个 ⭐ Star 支持一下；发现 bug 或有改进建议也欢迎直接开 issue —— 不用先确认是不是自己的配置问题，贴上来我们一起看：
 
 - 🐞 **[Bug report](https://github.com/T-splines/dsh-compaction-policy-engine/issues/new?template=bug_report.yml)**
-  —— 行为不对、崩溃、该 fallback 没 fallback、熔断恢复不了。
+  —— 行为不对、崩溃、该 fallback 没 fallback、压缩触发异常。
 - ❓ **[Config question](https://github.com/T-splines/dsh-compaction-policy-engine/issues/new?template=config_question.yml)**
   —— 能跑，但行为和配置不一致。
 

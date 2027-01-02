@@ -119,6 +119,8 @@ const t = {
 		fallbackUpAria: '上移',
 		thresholdAria: '触发阈值',
 		retainAria: '保留最近',
+		quoteRatioAria: '引用比例',
+		quoteTokensAria: '引用上限（token）',
 		maxTokensAria: '摘要长度上限',
 		headroomAria: '安全余量（token）',
 		layerAddAria: '按供应商新增覆盖',
@@ -138,6 +140,8 @@ const t = {
 		fallbackUpAria: 'Move up',
 		thresholdAria: 'Threshold',
 		retainAria: 'Retain recent',
+		quoteRatioAria: 'Quote ratio',
+		quoteTokensAria: 'Quote cap (tokens)',
 		maxTokensAria: 'Summary cap',
 		headroomAria: 'Reserve (tokens)',
 		layerAddAria: 'Add a per-provider override',
@@ -251,7 +255,13 @@ async function driveComplexAndErrorStates(page, card, strings, tag) {
 	}
 
 	await card.locator(`input[aria-label="${strings.thresholdAria}"]`).fill('0.65');
-	await card.locator(`input[aria-label="${strings.retainAria}"]`).fill('0.12');
+	const quoteRatioInput = card.locator(`input[aria-label="${strings.quoteRatioAria}"]`);
+	if ((await quoteRatioInput.count()) > 0) {
+		await quoteRatioInput.fill('0.12');
+		await card.locator(`input[aria-label="${strings.quoteTokensAria}"]`).fill('16384');
+	} else {
+		await card.locator(`input[aria-label="${strings.retainAria}"]`).fill('0.12');
+	}
 	await card.locator(`input[aria-label="${strings.maxTokensAria}"]`).fill('4096');
 	await card.locator(`input[aria-label="${strings.headroomAria}"]`).fill('32000');
 	await page.waitForTimeout(250);

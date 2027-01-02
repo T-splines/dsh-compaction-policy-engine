@@ -81,4 +81,6 @@
       config:
         default:
           threshold: 0.42
-          retain: 0.08
+          retainTail: false
+          quoteRatio: 0.16
+          quoteTokens: 32768

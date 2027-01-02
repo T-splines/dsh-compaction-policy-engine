@@ -917,14 +917,14 @@ test('a token count typed into the card replaces the ratio in the same commit', 
 		},
 	});
 	let tree = renderComponent(entry.component, props);
-	assert.equal(inputFor(tree, '0.8').props.value, '0.2', 'the ratio form is what the layer states');
+	assert.equal(inputFor(tree, '0.9').props.value, '0.2', 'the ratio form is what the layer states');
 
 	// 1 or more can only be a token count; below 1 can only be a ratio. One input,
 	// no unit selector — the shape of the number is the unit.
-	inputFor(tree, '0.8').props.onChange({ target: { value: '200000' } });
+	inputFor(tree, '0.9').props.onChange({ target: { value: '200000' } });
 	tree = renderAgain(entry.component, props);
-	assert.equal(inputFor(tree, '0.8').props.value, '200000', 'the staged value is shown, not reformatted');
-	assert.equal(inputFor(tree, '0.8').props.className, 'ccInput', 'a token count is not an invalid ratio');
+	assert.equal(inputFor(tree, '0.9').props.value, '200000', 'the staged value is shown, not reformatted');
+	assert.equal(inputFor(tree, '0.9').props.className, 'ccInput', 'a token count is not an invalid ratio');
 
 	saveButton(tree).props.onClick();
 	await new Promise((resolve) => setImmediate(resolve));
@@ -948,8 +948,8 @@ test('the card shows the merged layer\'s token form even when the base left a ra
 		},
 	});
 	const tree = renderComponent(entry.component, props);
-	assert.equal(inputFor(tree, '0.8').props.value, '200000');
-	assert.equal(inputFor(tree, '0.8').props.placeholder, '0.8', 'the placeholder still hints the ratio form');
+	assert.equal(inputFor(tree, '0.9').props.value, '200000');
+	assert.equal(inputFor(tree, '0.9').props.placeholder, '0.9', 'the placeholder still hints the ratio form');
 	// The base's ratio is not an override of the user's layer, but the user's
 	// token value is — so the reset affordance appears.
 	assert.deepEqual(
@@ -966,9 +966,9 @@ test('a ratio typed over a token policy removes the token form', async () => {
 		},
 	});
 	let tree = renderComponent(entry.component, props);
-	assert.equal(inputFor(tree, '0.8').props.value, '200000');
+	assert.equal(inputFor(tree, '0.9').props.value, '200000');
 
-	inputFor(tree, '0.8').props.onChange({ target: { value: '0.25' } });
+	inputFor(tree, '0.9').props.onChange({ target: { value: '0.25' } });
 	tree = renderAgain(entry.component, props);
 	saveButton(tree).props.onClick();
 	await new Promise((resolve) => setImmediate(resolve));
@@ -984,16 +984,16 @@ test('the card refuses a value that is neither a ratio nor a whole token count',
 	});
 	let tree = renderComponent(entry.component, props);
 	for (const bad of ['1.5', 'abc', '0', '-5']) {
-		inputFor(tree, '0.8').props.onChange({ target: { value: bad } });
+		inputFor(tree, '0.9').props.onChange({ target: { value: bad } });
 		tree = renderAgain(entry.component, props);
-		const input = inputFor(tree, '0.8');
+		const input = inputFor(tree, '0.9');
 		assert.equal(input.props.className, 'ccInput ccInputInvalid', `"${bad}" must be flagged`);
 		assert.equal(saveButton(tree).props.disabled, true, `"${bad}" must block the commit`);
 	}
 	// Blank is "inherit", never an error.
-	inputFor(tree, '0.8').props.onChange({ target: { value: '' } });
+	inputFor(tree, '0.9').props.onChange({ target: { value: '' } });
 	tree = renderAgain(entry.component, props);
-	assert.equal(inputFor(tree, '0.8').props.className, 'ccInput');
+	assert.equal(inputFor(tree, '0.9').props.className, 'ccInput');
 	assert.equal(saveButton(tree).props.disabled, false, 'clearing the override is a legal edit');
 });
 
@@ -1012,10 +1012,10 @@ test('the card only compares budgets stated in one unit', async () => {
 	// Same unit, inverted: the engine would reject the document, so the card must
 	// say so before the write reaches the service.
 	const same = await bootCard({
-		policy: { value: { auto: true, default: {} }, user: {} },
+		policy: { value: { auto: true, default: { retainTail: true } }, user: {} },
 	});
 	let tree = same.renderComponent(same.entry.component, same.props);
-	inputFor(tree, '0.8').props.onChange({ target: { value: '0.2' } });
+	inputFor(tree, '0.9').props.onChange({ target: { value: '0.2' } });
 	tree = same.renderAgain(same.entry.component, same.props);
 	inputFor(tree, '0.16').props.onChange({ target: { value: '0.3' } });
 	tree = same.renderAgain(same.entry.component, same.props);
@@ -1138,12 +1138,12 @@ test('a per-provider layer can be added, filled in and saved', async () => {
 
 	assert.equal(layerSelect(tree).props.value, 'gateway-b', 'adding selects the new layer');
 	assert.equal(
-		inputFor(tree, '0.8').props.value,
+		inputFor(tree, '0.9').props.value,
 		'',
 		'a new layer starts empty: showing the inherited value would stage it as the user\'s own',
 	);
 
-	inputFor(tree, '0.8').props.onChange({ target: { value: '0.5' } });
+	inputFor(tree, '0.9').props.onChange({ target: { value: '0.5' } });
 	tree = renderAgain(entry.component, props);
 	saveButton(tree).props.onClick();
 	await tick();
@@ -1161,13 +1161,13 @@ test('switching layers discards the staged edit instead of carrying it over', as
 		},
 	});
 	let tree = renderComponent(entry.component, props);
-	inputFor(tree, '0.8').props.onChange({ target: { value: '0.33' } });
+	inputFor(tree, '0.9').props.onChange({ target: { value: '0.33' } });
 	tree = renderAgain(entry.component, props);
-	assert.equal(inputFor(tree, '0.8').props.value, '0.33', 'staged on the global default');
+	assert.equal(inputFor(tree, '0.9').props.value, '0.33', 'staged on the global default');
 
 	layerSelect(tree).props.onChange({ target: { value: 'gateway-b' } });
 	tree = renderAgain(entry.component, props);
-	assert.equal(inputFor(tree, '0.8').props.value, '0.5', 'the route layer shows its own value');
+	assert.equal(inputFor(tree, '0.9').props.value, '0.5', 'the route layer shows its own value');
 	assert.equal(saveButton(tree), undefined, 'and nothing is dirty, so 0.33 cannot be written into it');
 	assert.deepEqual(mutations, []);
 });
@@ -1191,11 +1191,11 @@ test('the route layer the composition declares is selectable and removable in on
 
 	layerSelect(tree).props.onChange({ target: { value: 'gateway-b' } });
 	tree = renderAgain(entry.component, props);
-	assert.equal(inputFor(tree, '0.8').props.value, '0.5', 'the selected route layer is what the fields show');
+	assert.equal(inputFor(tree, '0.9').props.value, '0.5', 'the selected route layer is what the fields show');
 
 	removeButton(tree).props.onClick();
 	await tick();
-	assert.equal(mutations[0].length, 10, 'removing a layer clears every field it can carry');
+	assert.equal(mutations[0].length, 19, 'removing a layer clears every field it can carry');
 	assert.ok(
 		mutations[0].every((op) => op.op === 'unset' && op.path[0] === 'providers' && op.path[1] === 'gateway-b'),
 		'and only unsets this route\'s keys',
@@ -1220,7 +1220,7 @@ test('the hints quote the composition policy, not the plugin schema defaults', a
 		status: 'ready',
 		mode: 'host',
 		value: { auto: true, default: {} },
-		base: { default: { threshold: 0.6, summarizationModel: 'auto', retain: 0.1 } },
+		base: { default: { threshold: 0.6, summarizationModel: 'auto', retainTail: true, retain: 0.1 } },
 		user: {},
 	};
 	const { entry, props, renderComponent } = await bootCard({ policy });
@@ -1228,7 +1228,7 @@ test('the hints quote the composition policy, not the plugin schema defaults', a
 
 	assert.equal(inputFor(tree, '0.6').props.value, '', 'the user layer states nothing, so the field stays blank');
 	assert.equal(inputFor(tree, '0.1').props.value, '', 'and so does the retained tail');
-	assert.equal(inputFor(tree, '0.8'), undefined, 'the plugin schema default is not advertised as the deployment default');
+	assert.equal(inputFor(tree, '0.9'), undefined, 'the plugin schema default is not advertised as the deployment default');
 	assert.equal(inputFor(tree, '0.16'), undefined, 'nor is the retain one');
 });
 
@@ -1242,7 +1242,7 @@ test('a memory-mode client is told what it cannot read or write', async () => {
 
 	const note = nodesWhere(tree, (node) => node.type === 'p' && node.props.children === 'memoryNote')[0];
 	assert.ok(note, 'the card explains the memory partition instead of showing defaults as if they were the policy');
-	assert.equal(inputFor(tree, '0.8').props.disabled, true, 'a field it cannot save is not left editable');
+	assert.equal(inputFor(tree, '0.9').props.disabled, true, 'a field it cannot save is not left editable');
 	assert.equal(saveButton(tree), undefined, 'and there is nothing to commit while nothing stages');
 });
 
@@ -1251,7 +1251,7 @@ test('a write the host refuses is reported instead of silently doing nothing', a
 	const { entry, props, mutations, renderComponent, renderAgain } = await bootCard({ policy, mutateRefused: true });
 	let tree = renderComponent(entry.component, props);
 
-	inputFor(tree, '0.8').props.onChange({ target: { value: '0.5' } });
+	inputFor(tree, '0.9').props.onChange({ target: { value: '0.5' } });
 	tree = renderAgain(entry.component, props);
 	saveButton(tree).props.onClick();
 	await tick();
@@ -1435,9 +1435,9 @@ test('discard button clears staged edits without mutating the document', async (
 		policy: { value: { auto: true, default: { threshold: 0.6 } }, user: { default: { threshold: 0.6 } } },
 	});
 	let tree = renderComponent(entry.component, props);
-	inputFor(tree, '0.8').props.onChange({ target: { value: '0.45' } });
+	inputFor(tree, '0.9').props.onChange({ target: { value: '0.45' } });
 	tree = renderAgain(entry.component, props);
-	assert.equal(inputFor(tree, '0.8').props.value, '0.45');
+	assert.equal(inputFor(tree, '0.9').props.value, '0.45');
 	assert.ok(saveButton(tree));
 
 	const discard = nodesWhere(tree, (node) => node.type === 'button' && node.props.children === 'discard')[0];
@@ -1445,7 +1445,7 @@ test('discard button clears staged edits without mutating the document', async (
 	discard.props.onClick();
 	tree = renderAgain(entry.component, props);
 
-	assert.equal(inputFor(tree, '0.8').props.value, '0.6', 'staged edit is reverted');
+	assert.equal(inputFor(tree, '0.9').props.value, '0.6', 'staged edit is reverted');
 	assert.equal(saveButton(tree), undefined, 'dirty action bar disappears after discard');
 	assert.deepEqual(mutations, [], 'discard must not write to the settings form');
 });

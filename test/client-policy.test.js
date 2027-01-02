@@ -18,8 +18,10 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-import { AUTO, resolveConfig, resolvePolicy } from '../lib/policy.js';
+import { AUTO, AUXILIARY, DEFAULT_MAX_TOKENS, resolveConfig, resolvePolicy } from '../lib/policy.js';
 import {
+	ENGINE_DEFAULT_QUOTE_RATIO,
+	ENGINE_DEFAULT_QUOTE_TOKENS,
 	ENGINE_DEFAULT_RETAIN,
 	ENGINE_DEFAULT_THRESHOLD,
 	MIN_COMPACT_GAP_TOKENS,
@@ -36,7 +38,20 @@ const INLINE_START = 'Inlined view of `lib/client-policy.js`';
 const INLINE_END = 'Register the policy card into the Models page';
 
 /** Helpers the copy is allowed (and required) to carry. */
-const INLINE_NAMES = ['AUTO', 'ENGINE_DEFAULT_THRESHOLD', 'ENGINE_DEFAULT_RETAIN', 'MIN_COMPACT_GAP_TOKENS', 'isPlainObject', 'routeOf', 'layersOf', 'resolveView', 'budgetsOf'];
+const INLINE_NAMES = [
+	'AUTO',
+	'AUXILIARY',
+	'ENGINE_DEFAULT_THRESHOLD',
+	'ENGINE_DEFAULT_RETAIN',
+	'ENGINE_DEFAULT_QUOTE_RATIO',
+	'ENGINE_DEFAULT_QUOTE_TOKENS',
+	'MIN_COMPACT_GAP_TOKENS',
+	'isPlainObject',
+	'routeOf',
+	'layersOf',
+	'resolveView',
+	'budgetsOf',
+];
 
 /**
  * Extract the inlined block from `client.js`.
@@ -102,8 +117,11 @@ async function loadInlinedCopy() {
 	const block = await inlineBlock();
 	const declarations = [
 		declaration(block, `const AUTO =`),
+		declaration(block, `const AUXILIARY =`),
 		declaration(block, `const ENGINE_DEFAULT_THRESHOLD =`),
 		declaration(block, `const ENGINE_DEFAULT_RETAIN =`),
+		declaration(block, `const ENGINE_DEFAULT_QUOTE_RATIO =`),
+		declaration(block, `const ENGINE_DEFAULT_QUOTE_TOKENS =`),
 		declaration(block, `const MIN_COMPACT_GAP_TOKENS =`),
 		declaration(block, `function isPlainObject(`),
 		declaration(block, `function routeOf(`),
@@ -126,7 +144,7 @@ test('client.js inlines client-policy.js verbatim', async () => {
 
 	for (const name of INLINE_NAMES) {
 		const head =
-			name === 'AUTO' || name.startsWith('ENGINE_') || name.startsWith('MIN_')
+			name === 'AUTO' || name === 'AUXILIARY' || name.startsWith('ENGINE_') || name.startsWith('MIN_')
 				? `const ${name} =`
 				: `function ${name}(`;
 		const inlined = declaration(block, head);
@@ -180,8 +198,9 @@ test('resolveView agrees with the host resolver, field by field', async () => {
 			const label = `${JSON.stringify(document)} @ ${target.provider}/${target.model}`;
 			assert.equal(view.thresholdRatio ?? ENGINE_DEFAULT_THRESHOLD, host.thresholdRatio, `threshold: ${label}`);
 			assert.equal(view.retainRatio ?? ENGINE_DEFAULT_RETAIN, host.retainRatio, `retain: ${label}`);
+			assert.equal(view.retainTail, host.retainTail, `retainTail: ${label}`);
 			assert.equal(view.summarizationModel, host.summarizationModel, `model: ${label}`);
-			assert.equal(view.maxTokens ?? 8192, host.maxTokens, `maxTokens: ${label}`);
+			assert.equal(view.maxTokens ?? DEFAULT_MAX_TOKENS, host.maxTokens, `maxTokens: ${label}`);
 			assert.equal(
 				view.summarizationReasoningEffort,
 				host.summarizationReasoningEffort,
@@ -291,24 +310,28 @@ test('budgetsOf scales ratios by the reported window, and withholds numbers with
 	assert.deepEqual(budgetsOf(view, 1_000_000), {
 		thresholdTokens: 200_000,
 		retainTokens: 80_000,
+		quoteTokens: ENGINE_DEFAULT_QUOTE_TOKENS,
 		gapTokens: 120_000,
 	});
 	assert.deepEqual(budgetsOf(view, undefined), {
 		thresholdTokens: null,
 		retainTokens: null,
+		quoteTokens: ENGINE_DEFAULT_QUOTE_TOKENS,
 		gapTokens: null,
 	});
 	assert.deepEqual(budgetsOf(view, Number.NaN), {
 		thresholdTokens: null,
 		retainTokens: null,
+		quoteTokens: ENGINE_DEFAULT_QUOTE_TOKENS,
 		gapTokens: null,
 	});
-	// No declared ratio: the engine's own defaults are what the panel shows.
+	// No declared ratio: the engine's own defaults are what the panel shows (DSH 0.4.0: 0.9 / 0.16).
 	const bare = resolveView({ auto: true }, {}, undefined);
 	assert.deepEqual(budgetsOf(bare, 1000), {
-		thresholdTokens: 800,
+		thresholdTokens: 900,
 		retainTokens: 160,
-		gapTokens: 640,
+		quoteTokens: 160,
+		gapTokens: 740,
 	});
 });
 
@@ -321,11 +344,13 @@ test('an absolute budget needs no window, and the ratio is derived from it', () 
 	assert.deepEqual(budgetsOf(view, undefined), {
 		thresholdTokens: 200_000,
 		retainTokens: 80_000,
+		quoteTokens: ENGINE_DEFAULT_QUOTE_TOKENS,
 		gapTokens: 120_000,
 	});
 	assert.deepEqual(budgetsOf(view, 1_000_000), {
 		thresholdTokens: 200_000,
 		retainTokens: 80_000,
+		quoteTokens: ENGINE_DEFAULT_QUOTE_TOKENS,
 		gapTokens: 120_000,
 	});
 	// 0.2 of a 1M window, arrived at from the other direction.
